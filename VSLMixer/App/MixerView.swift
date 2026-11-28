@@ -170,7 +170,8 @@ struct RecordButton: View {
               : "Record every input, before any processing, to its own WAV file")
         .confirmationDialog("Stop recording?", isPresented: $confirmStop) {
             Button("Stop recording", role: .destructive) { app.toggleRecording() }
-            Button("Keep recording", role: .cancel) {}
+            // Not "Keep recording", which could read as "don't discard it".
+            Button("Continue recording", role: .cancel) {}
         } message: {
             Text("You've been recording for \(elapsed).")
         }
