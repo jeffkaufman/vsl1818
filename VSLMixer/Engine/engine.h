@@ -109,6 +109,25 @@ void mx_engine_set_drums_jack(mx_engine *e, int jack);
 // hasn't lately for one that isn't running.  Returns the mode Jammer has asked
 // for since the last call, or 0.
 int mx_engine_exchange_mode(mx_engine *e, int mode, unsigned flags);
+// What each of Jammer's channels is made of: its sources, each with a trim
+// that Jammer applies and remembers (see jammer_link.h).  All for the UI
+// thread.
+#define MX_JAMMER_SOURCES 32
+#define MX_JAMMER_NAME 24
+#define MX_JAMMER_DETAIL 40
+#define MX_JAMMER_TRIM_OFF_DB -120.f   // a trim this low is off
+// How many sources Jammer has said there are, or 0.  `seq` changes when any
+// name or detail does.
+int mx_engine_jammer_sources(mx_engine *e, uint32_t *seq);
+// Source i's name (MX_JAMMER_NAME bytes) and detail (MX_JAMMER_DETAIL: the
+// voice it's on, say, or ""); the source that's the group it's in, or -1; and
+// the channel (from 0) it's part of, or -1 if it isn't to be shown.
+int mx_engine_jammer_source(mx_engine *e, int i, char *name, char *detail, int *parent);
+// Every source's trim in dB, and its peak (linear, before the trim) since the
+// previous call.  Both MX_JAMMER_SOURCES long.
+void mx_engine_jammer_levels(mx_engine *e, float *trim_db, float *peak);
+void mx_engine_set_jammer_trim(mx_engine *e, int i, float db);
+
 // Channel 9 from the input device whose name contains `name` -- a
 // keyboard's USB audio -- its first two channels mixed to mono.  Call it
 // every so often from the UI thread: it opens the device when it appears and

@@ -39,6 +39,7 @@ struct ContentView: View {
                 case .eq(let s): ChannelEditorView(strip: s, tab: .eq)
                 case .comp(let s): ChannelEditorView(strip: s, tab: .comp)
                 case .feedback: FeedbackView()
+                case .parts(let c, let group): PartsView(channel: c, group: group)
                 }
             }
             .environment(\.uiScale, min(1.8, max(1, min(geo.size.width / 1440, geo.size.height / 900))))

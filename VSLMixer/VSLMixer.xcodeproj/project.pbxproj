@@ -15,6 +15,7 @@
 		4603788D788AB94B49E01462 /* VSLMixerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1397C412A225382AEE6B5D1F /* VSLMixerApp.swift */; };
 		5B8FC6693C4F31578DE8DD60 /* RigMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2E6CC7820DC37F3CF9567D4 /* RigMode.swift */; };
 		5C45ED2DBC0BFA63C5F1BEBF /* Remote in Resources */ = {isa = PBXBuildFile; fileRef = 97F20EAB97230A4FFA664619 /* Remote */; };
+		5EC6849F2C5491BFCCA95021 /* PartsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0358E06D882ED9C59AE69D26 /* PartsView.swift */; };
 		8ECFD268EAE5AB05FFB32314 /* Model.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28BC57E3B34DBFA3A2DD7388 /* Model.swift */; };
 		900FD2B85E04C4EE5A5927E6 /* Controls.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7C195680883985036E5C05A /* Controls.swift */; };
 		9C42A8899C21EFB9B2AFAF87 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 668C6A19A5BCF98320DC00D2 /* Theme.swift */; };
@@ -26,6 +27,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		0358E06D882ED9C59AE69D26 /* PartsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PartsView.swift; sourceTree = "<group>"; };
 		1397C412A225382AEE6B5D1F /* VSLMixerApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VSLMixerApp.swift; sourceTree = "<group>"; };
 		28BC57E3B34DBFA3A2DD7388 /* Model.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Model.swift; sourceTree = "<group>"; };
 		34713F3F14BC07F14A459136 /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
@@ -91,6 +93,7 @@
 				B1F01D360A148F904EC3C8F9 /* MidiRecorder.swift */,
 				769014BB8CE357000E0FAF02 /* MixerView.swift */,
 				28BC57E3B34DBFA3A2DD7388 /* Model.swift */,
+				0358E06D882ED9C59AE69D26 /* PartsView.swift */,
 				4B60ADA679F4846CB65B9811 /* PhonesView.swift */,
 				6E0DFCF52D113E3201DDABDA /* RemoteServer.swift */,
 				E2E6CC7820DC37F3CF9567D4 /* RigMode.swift */,
@@ -180,6 +183,7 @@
 				2A373AD2E6CE6ECAFB24C299 /* MidiRecorder.swift in Sources */,
 				A7C0F0ED1ED0858FEA2F8396 /* MixerView.swift in Sources */,
 				8ECFD268EAE5AB05FFB32314 /* Model.swift in Sources */,
+				5EC6849F2C5491BFCCA95021 /* PartsView.swift in Sources */,
 				9DC1975726937519DADFE27A /* PhonesView.swift in Sources */,
 				326EAD56022BE75F95452ADE /* RemoteServer.swift in Sources */,
 				5B8FC6693C4F31578DE8DD60 /* RigMode.swift in Sources */,

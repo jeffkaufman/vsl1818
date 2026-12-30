@@ -287,6 +287,19 @@ ordinary inputs.
 Saves and scenes from when Jammer replaced inputs 1 to 5 load with what was
 set on those moved to its channels (`Session.addVirtuals`).
 
+Each of those channels is several things mixed together in Jammer: Synths is
+a dozen voices and effects, Bass the foot basses, a piano's low notes and a
+whistled bass.  Where there's more than one, the channel's name on the mixer
+opens them (`PartsView.swift`): a fader for each, which is a trim that Jammer
+applies before mixing, from off and -20 dB to +10 dB, starting at 0; a meter
+of how loud that part is before its trim; and the voice it's on.  They're for
+finding the balance inside a channel by ear.  The trims belong to Jammer,
+which lists the parts, plays the trims and remembers them
+(`mx_engine_jammer_*`, over the link below); nothing about them is in a
+session or a scene, and the phone page doesn't have them.  A part can be a
+group, as Synths' Drones are: it has a trim over everything in it, and its
+name opens those the same way.
+
 ### Modes
 
 `RigMode.swift` has the setups the rig plays gigs in: the interface, what

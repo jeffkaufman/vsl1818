@@ -11,6 +11,18 @@ enum Route: Equatable {
     case eq(Strip)
     case comp(Strip)
     case feedback
+    /// What one of Jammer's channels is made of, each part with a trim; or,
+    /// with `group`, what one of those parts is made of.
+    case parts(Int, group: Int? = nil)
+}
+
+/// One of the things Jammer mixes onto a channel of its: a voice, an effect.
+struct JammerSource: Identifiable, Equatable {
+    let id: Int        // Jammer's number for it
+    var name: String
+    var detail: String // the voice it's on, say
+    var channel: Int   // the channel it's part of
+    var parent: Int?   // the source that's the group it's in
 }
 
 /// Meter readings in dBFS, with display ballistics applied.
@@ -23,6 +35,7 @@ final class Meters {
     var mix = Array(repeating: -120.0, count: mixCount)
     var out = Array(repeating: -120.0, count: mixCount)     // per jack
     var limit = Array(repeating: 0.0, count: mixCount)      // limiter gain reduction, held briefly
+    var source = Array(repeating: -120.0, count: Int(MX_JAMMER_SOURCES))   // Jammer's sources, before their trims
     // Latched until clicked, so a clip mid-tune isn't missed.
     var inputClipped = Array(repeating: false, count: channelCount)
     var mixClipped = Array(repeating: false, count: mixCount)
@@ -94,6 +107,10 @@ final class AppState {
     var showSetup = false
     var status = AudioStatus()
     var jammerLinkFailed = false
+    /// What Jammer says its channels are made of, and each one's trim in dB
+    /// (by `JammerSource.id`).  Jammer's to remember, not the session's.
+    var jammerSources: [JammerSource] = []
+    var jammerTrims = Array(repeating: 0.0, count: Int(MX_JAMMER_SOURCES))
     var recording: ActiveRecording?
     var lastRecording: URL?
     var recordingError: String?
@@ -110,6 +127,7 @@ final class AppState {
     @ObservationIgnored private var meterTimer: Timer?
     @ObservationIgnored private var watchdogTimer: Timer?
     @ObservationIgnored private var lastJammerLag: Int32 = 0
+    @ObservationIgnored private var jammerSourcesSeq: UInt32?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var permissionGranted = false
     @ObservationIgnored private var lastCallbacks: UInt64 = 0
@@ -228,6 +246,7 @@ final class AppState {
         updateRecordingTimeLeft()
         updateSleepAssertion()
         exchangeMode()
+        refreshJammerSources()
         guard permissionGranted else { return }
         var st = mx_stats()
         mx_engine_get_stats(engine, &st)
@@ -281,6 +300,67 @@ final class AppState {
         _ = exchange()   // so Jammer follows without waiting for the next time
     }
 
+    /// The sources Jammer lists, whenever it says they've changed.
+    private func refreshJammerSources() {
+        var seq: UInt32 = 0
+        let n = session.jammerLink == true ? Int(mx_engine_jammer_sources(engine, &seq)) : 0
+        if n == 0 {
+            if !jammerSources.isEmpty { jammerSources = [] }
+            jammerSourcesSeq = nil
+            if case .parts = route { route = .mixer }
+            return
+        }
+        guard seq != jammerSourcesSeq else { return }
+        jammerSourcesSeq = seq
+        var name = [CChar](repeating: 0, count: Int(MX_JAMMER_NAME))
+        var detail = [CChar](repeating: 0, count: Int(MX_JAMMER_DETAIL))
+        var parent: Int32 = -1
+        let sources = (0..<n).compactMap { i -> JammerSource? in
+            let channel = Int(mx_engine_jammer_source(engine, Int32(i), &name, &detail, &parent))
+            return channel < 0 ? nil : JammerSource(id: i, name: String(cString: name),
+                                                    detail: String(cString: detail), channel: channel,
+                                                    parent: parent < 0 ? nil : Int(parent))
+        }
+        if sources != jammerSources { jammerSources = sources }
+        if case .parts(let c, let group?) = route, !sources.contains(where: { $0.id == group && $0.channel == c }) {
+            route = .parts(c)
+        }
+    }
+
+    /// What a channel is made of, or with `group`, what that part of it is.
+    func jammerSources(of channel: Int, in group: Int? = nil) -> [JammerSource] {
+        jammerSources.filter { $0.channel == channel && $0.parent == group }
+    }
+
+    /// Whether a source is a group: others are in it.
+    func isJammerGroup(_ source: Int) -> Bool {
+        jammerSources.contains { $0.parent == source }
+    }
+
+    /// A source's trim, in dB; `-.infinity` is off.  Jammer plays and keeps it.
+    func setJammerTrim(_ source: Int, db: Double) {
+        let d = db.isInfinite ? Double(MX_JAMMER_TRIM_OFF_DB) : db
+        jammerTrims[source] = d
+        mx_engine_set_jammer_trim(engine, Int32(source), Float(d))
+    }
+
+    /// The trims as Jammer has them, and how loud each source is: only while
+    /// they're on screen, since reading a peak takes it.
+    private func readJammerLevels(fall: Double) {
+        guard case .parts = route else { return }
+        refreshJammerSources()
+        var trims = [Float](repeating: 0, count: Int(MX_JAMMER_SOURCES))
+        var peaks = [Float](repeating: 0, count: Int(MX_JAMMER_SOURCES))
+        mx_engine_jammer_levels(engine, &trims, &peaks)
+        for i in trims.indices {
+            let db = Double(trims[i])
+            if abs(db - jammerTrims[i]) > 0.001 { jammerTrims[i] = db }
+            let peak = peaks[i] > 0 ? 20 * log10(Double(peaks[i])) : -120
+            let shown = max(peak, meters.source[i] - fall)
+            if shown != meters.source[i] { meters.source[i] = shown }
+        }
+    }
+
     private func readMeters() {
         var raw = mx_meters()
         mx_engine_read_meters(engine, &raw)
@@ -311,6 +391,7 @@ final class AppState {
             meters.limit[m] = max(Double(limit[m]), meters.limit[m] - fall / 4)
             if mix[m] >= Meters.outputClipLevel && !meters.mixClipped[m] { meters.mixClipped[m] = true }
         }
+        readJammerLevels(fall: fall)
         let rate = status.sampleRate > 0 ? status.sampleRate : session.sampleRate
         if case .eq(let strip) = route {
             spectrum.update(engine: engine, source: strip.scopeSource, sampleRate: rate)
@@ -622,6 +703,8 @@ final class AppState {
             if !s.shownInputs(keyboard: status.keyboard).contains(c) { route = .mixer }
         case .eq(.output(let m)), .comp(.output(let m)):
             if !s.shownMixes.contains(m) { route = .mixer }
+        case .parts(let c, _):
+            if !s.shownInputs(keyboard: status.keyboard).contains(c) { route = .mixer }
         default:
             break
         }

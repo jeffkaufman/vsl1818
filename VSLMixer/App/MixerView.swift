@@ -318,6 +318,9 @@ struct ChannelStrip: View {
     @Environment(\.uiScale) private var k
     @Environment(AppState.self) private var app
     let index: Int
+    /// Whether a channel of Jammer's opens what it's made of from its name:
+    /// not where that's already what's on screen.
+    var showsParts = true
 
     var body: some View {
         let ch = app.session.channels[index]
@@ -337,10 +340,28 @@ struct ChannelStrip: View {
             set: { app.session.mixes[mix].pans[index] = $0 })
 
         VStack(alignment: .leading, spacing: 10 * k) {
-            VStack(alignment: .leading, spacing: 1 * k) {
-                Text(app.session.jacks(of: .input(index))).uiFont(12).foregroundStyle(Theme.secondary)
-                EditableName(text: name, size: 15, strip: .input(index),
-                             locked: app.session.nameLock(.input(index)))
+            if showsParts && app.jammerSources.filter({ $0.channel == index }).count > 1 {
+                // One of Jammer's, and made of several things: its name opens them.
+                Button { app.route = .parts(index) } label: {
+                    HStack(alignment: .bottom, spacing: 4 * k) {
+                        VStack(alignment: .leading, spacing: 1 * k) {
+                            Text(app.session.jacks(of: .input(index))).uiFont(12).foregroundStyle(Theme.secondary)
+                            Text(ch.name).uiFont(15, .semibold).lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").uiFont(12, .semibold).foregroundStyle(Theme.secondary)
+                            .padding(.bottom, 3 * k)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("See what \(ch.name) is made of, and trim each part")
+            } else {
+                VStack(alignment: .leading, spacing: 1 * k) {
+                    Text(app.session.jacks(of: .input(index))).uiFont(12).foregroundStyle(Theme.secondary)
+                    EditableName(text: name, size: 15, strip: .input(index),
+                                 locked: app.session.nameLock(.input(index)))
+                }
             }
             MiniCurveButton(label: "EQ", active: ch.eqActive, tint: .white,
                             reference: HorizontalLine(), curve: MiniEQShape(settings: ch),

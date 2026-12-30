@@ -19,6 +19,14 @@
 // which mode it's in, whoever changed it, in mode, and that it's running, in
 // mixer_beat.  Jammer follows that, so the mixer always has the last word.
 //
+// Jammer also says what each stem is made of -- its sources (jammer's
+// mixsources.h) -- with a trim in dB for each.  The mixer shows a fader for
+// each and writes the trim when one is moved; Jammer plays it so on its next
+// block, and is what remembers them: it writes its own when it starts
+// playing here.  Nothing about them is kept in a session or a scene.  A
+// source can be a group: nothing plays as it, others have it as their parent,
+// and its trim is over all of them.
+//
 // The same layout is in jammer's vsllink.h; change both together, and bump
 // JL_MAGIC.
 
@@ -28,12 +36,15 @@
 
 // The sandbox only allows shared memory named under an application group
 // (see project.yml), and shm_open names are at most 31 characters.
-// "link3": shared memory can only be sized once, by whichever app ran first
+// "link5": shared memory can only be sized once, by whichever app ran first
 // since the Mac started, and earlier versions had smaller ones.
-#define JL_NAME "C58DMTY76R.jefftk.audio/link3"
-#define JL_MAGIC 0x4a4d4c33u   // "JML3"
+#define JL_NAME "C58DMTY76R.jefftk.audio/link5"
+#define JL_MAGIC 0x4a4d4c35u   // "JML5"
 #define JL_CHANNELS 5          // the stems, in Jammer's order
 #define JL_FRAMES 4096u        // power of two
+#define JL_SOURCES 32          // room for Jammer's sources
+#define JL_SOURCE_NAME 24
+#define JL_SOURCE_DETAIL 40
 
 typedef struct {
     _Atomic uint32_t magic;
@@ -45,5 +56,16 @@ typedef struct {
     _Atomic uint32_t mode;         // the mixer: the mode it's in, or 0
     _Atomic uint32_t board_flags;  // the mixer: MX_BOARD_*
     _Atomic uint64_t mixer_beat;   // the mixer: mach_absolute_time(), twice a second
+    _Atomic uint32_t n_sources;    // Jammer: how many sources, or 0 until it has said
+    _Atomic uint32_t sources_seq;  // Jammer: goes up when a name or a detail changes
+    _Atomic float trim_db[JL_SOURCES];       // either: 0 is as it comes, -100 or under is off
+    _Atomic float source_peak[JL_SOURCES];   // Jammer: the loudest sample before its trim
+                                             // since the mixer took it (and put back 0)
+    uint8_t source_stem[JL_SOURCES];         // Jammer: the stem it's on, or 255 if it
+                                             // isn't to be shown
+    uint8_t source_parent[JL_SOURCES];       // Jammer: the source that's the group it's
+                                             // in, or 255 for none
+    char source_name[JL_SOURCES][JL_SOURCE_NAME];      // Jammer
+    char source_detail[JL_SOURCES][JL_SOURCE_DETAIL];  // Jammer: the voice it's playing, say
     float audio[JL_FRAMES][JL_CHANNELS];
 } jammer_link;

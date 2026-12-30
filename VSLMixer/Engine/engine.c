@@ -750,6 +750,42 @@ int mx_engine_exchange_mode(mx_engine *e, int mode, unsigned flags) {
     return (int)atomic_load(&l->want_mode);
 }
 
+int mx_engine_jammer_sources(mx_engine *e, uint32_t *seq) {
+    if (!link_open(e)) return 0;
+    if (seq) *seq = atomic_load_explicit(&e->link->sources_seq, memory_order_acquire);
+    uint32_t n = atomic_load_explicit(&e->link->n_sources, memory_order_acquire);
+    return n > JL_SOURCES ? JL_SOURCES : (int)n;
+}
+
+int mx_engine_jammer_source(mx_engine *e, int i, char *name, char *detail, int *parent) {
+    name[0] = detail[0] = 0;
+    *parent = -1;
+    if (!link_open(e) || i < 0 || i >= JL_SOURCES) return -1;
+    jammer_link *l = e->link;
+    // Jammer may be rewriting these; whatever's read, it ends.
+    memcpy(name, l->source_name[i], JL_SOURCE_NAME);
+    name[JL_SOURCE_NAME - 1] = 0;
+    memcpy(detail, l->source_detail[i], JL_SOURCE_DETAIL);
+    detail[JL_SOURCE_DETAIL - 1] = 0;
+    if (l->source_parent[i] < JL_SOURCES) *parent = l->source_parent[i];
+    for (int v = 0; v < MX_VIRTUALS; v++)
+        if (VIRTUAL_STEM[v] == l->source_stem[i]) return MX_VIRTUAL + v;
+    return -1;
+}
+
+void mx_engine_jammer_levels(mx_engine *e, float *trim_db, float *peak) {
+    bool open = link_open(e);
+    for (int i = 0; i < JL_SOURCES; i++) {
+        trim_db[i] = open ? atomic_load_explicit(&e->link->trim_db[i], memory_order_relaxed) : 0;
+        peak[i] = open ? atomic_exchange_explicit(&e->link->source_peak[i], 0, memory_order_relaxed) : 0;
+    }
+}
+
+void mx_engine_set_jammer_trim(mx_engine *e, int i, float db) {
+    if (!link_open(e) || i < 0 || i >= JL_SOURCES) return;
+    atomic_store_explicit(&e->link->trim_db[i], db, memory_order_relaxed);
+}
+
 bool mx_engine_set_jammer_link(mx_engine *e, bool on) {
     if (on && !link_open(e)) return false;
     atomic_store_explicit(&e->link_on, on, memory_order_release);
