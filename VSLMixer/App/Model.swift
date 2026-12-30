@@ -359,14 +359,20 @@ struct Session: Codable, Equatable {
     var wifiName: String?          // only used to draw a join-Wi-Fi QR code
     var wifiPassword: String?
 
-    /// Inputs 1 and 2 are Jammer's main left and right rather than the jacks
+    /// Inputs 1 to 5 are Jammer's stems rather than the jacks
     /// (Engine/jammer_link.h).  nil counts as off.
     var jammerLink: Bool?
 
-    /// While linked, inputs 1 and 2 are always named for Jammer and can't be
-    /// renamed, so nothing -- a scene, an old save -- can leave them saying
-    /// "Input 1" while Jammer plays into them.
-    static let jammerNames = ["Jammer L", "Jammer R"]
+    /// While linked, inputs 1 to 5 are always named for Jammer's stems and
+    /// can't be renamed, so nothing -- a scene, an old save -- can leave
+    /// them saying "Input 1" while Jammer plays into them.  "Piano" rather
+    /// than Jammer's own "keys": channel 9 is already "Keys".
+    static let jammerNames = ["Bass", "Synths", "Mandolin", "Drums", "Piano"]
+
+    /// Channel 9, the keyboard's USB audio, isn't wanted: with Jammer playing
+    /// the piano as one of its stems, a second "Keys" is only confusing.
+    /// nil counts as wanted.
+    var keysOff: Bool?
 
     /// Channel 9 is always the keyboard, so always "Keys".
     static let keysName = "Keys"
@@ -376,7 +382,7 @@ struct Session: Codable, Equatable {
         guard case .input(let c) = s else { return nil }
         if c == keyboardChannel { return "Always the keyboard's USB audio" }
         if jammerLink == true && c < Self.jammerNames.count {
-            return "Named for Jammer while inputs 1–2 are from Jammer"
+            return "Named for Jammer while inputs 1–5 are from Jammer"
         }
         return nil
     }
@@ -384,13 +390,15 @@ struct Session: Codable, Equatable {
     func nameLocked(_ s: Strip) -> Bool { nameLock(s) != nil }
 
     /// The names that can't be changed, put back: "Keys" on channel 9, and
-    /// the Jammer names on inputs 1 and 2 while linked -- once unlinked, back
-    /// to the defaults if they still have them.
-    mutating func fixLockedNames() {
+    /// the Jammer names on inputs 1 to 5 while linked.  `unlinking`, as the
+    /// link is turned off, puts those back to the defaults if they still
+    /// have them -- and only then: "Drums" is as likely to be the name
+    /// someone gave a jack.
+    mutating func fixLockedNames(unlinking: Bool = false) {
         channels[keyboardChannel].name = Self.keysName
         for (c, name) in Self.jammerNames.enumerated() {
             if jammerLink == true { channels[c].name = name }
-            else if channels[c].name == name { channels[c].name = "Input \(c + 1)" }
+            else if unlinking && channels[c].name == name { channels[c].name = "Input \(c + 1)" }
         }
     }
 

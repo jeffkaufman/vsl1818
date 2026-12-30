@@ -60,7 +60,7 @@ struct AudioStatus: Equatable {
     var bufferFrames = 0
     var latencyMs = 0.0
     var dropouts = 0
-    var jammerLinked = false   // inputs 1–2 are taken from Jammer
+    var jammerLinked = false   // inputs 1–5 are taken from Jammer
     var jammerAlive = false    // and Jammer is playing into them
     var keyboard = false       // channel 9's keyboard is plugged in
 }
@@ -70,7 +70,7 @@ struct ActiveRecording {
     let started: Date
     let names: [String]   // the inputs recorded: the jacks, and the keyboard if it was there
     let sampleRate: Double
-    /// With Jammer linked: jacks 1 and 2 too, since inputs 1 and 2 are
+    /// With Jammer linked: jacks 1 and 2 too, since inputs 1 to 5 are
     /// Jammer, and the MIDI played into it.
     let jammer: Bool
 
@@ -245,7 +245,9 @@ final class AppState {
         stalledTicks = st.callbacks == lastCallbacks ? stalledTicks + 1 : 0
         if stalledTicks == 0 { failedRestarts = 0 }
         lastCallbacks = st.callbacks
-        mx_engine_poll_keyboard(engine, keyboardDeviceName)
+        // Not listened for at all while it's turned off in Setup, which is
+        // what hides channel 9 everywhere: as if it weren't plugged in.
+        mx_engine_poll_keyboard(engine, session.keysOff == true ? nil : keyboardDeviceName)
         refreshStats()
 
         if !st.alive {

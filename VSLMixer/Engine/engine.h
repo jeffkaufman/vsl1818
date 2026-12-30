@@ -51,7 +51,7 @@ typedef struct {
     bool recording;
     uint64_t recorded_frames;
     uint32_t record_overflows;
-    bool jammer_linked;      // inputs 1 and 2 come from Jammer
+    bool jammer_linked;      // inputs 1 to 5 come from Jammer
     bool jammer_alive;       // and Jammer is playing into them
     bool keyboard;           // channel 9's keyboard is plugged in and open
     uint32_t keyboard_underruns;   // times its audio ran dry: a gap
@@ -83,8 +83,8 @@ void mx_engine_set_mix_processing(mx_engine *e, int mix, const mx_channel_settin
 void mx_engine_set_mix_mute(mx_engine *e, int mix, bool muted);
 // Delays a mix's output, after its master.  Changes crossfade over ~5 ms.
 void mx_engine_set_mix_delay(mx_engine *e, int mix, float ms);
-// Takes inputs 1 and 2 from Jammer's main left and right instead of the
-// jacks (see jammer_link.h).  Everything downstream, recording included,
+// Takes inputs 1 to 5 from Jammer's stems instead of the jacks (see
+// jammer_link.h).  Everything downstream, recording included,
 // sees Jammer there.  False if the shared memory couldn't be opened.
 bool mx_engine_set_jammer_link(mx_engine *e, bool on);
 // Channel 9 from the input device whose name contains `name` -- a
@@ -130,9 +130,9 @@ void mx_engine_read_scope(mx_engine *e, int source, float out[MX_SCOPE_FRAMES]);
 
 // Records the raw inputs as mono 24-bit WAV files in directory, in1.wav ...
 // in8.wav, and with `keyboard` in9.wav, channel 9.  With Jammer linked
-// inputs 1 and 2 are Jammer, so `jacks` adds jack1.wav and jack2.wav with
-// what came in on the jacks themselves (the same as in1 and in2 while it
-// isn't).
+// inputs 1 to 5 are Jammer, so `jacks` adds jack1.wav and jack2.wav with
+// what came in on the two jacks Jammer listens to (the same as in1 and in2
+// while it isn't).
 int mx_engine_record_start(mx_engine *e, const char *directory, bool jacks,
                            bool keyboard);
 void mx_engine_record_stop(mx_engine *e);

@@ -40,8 +40,13 @@ struct SetupView: View {
                     Text("Linked outs play one stereo mix, left on the odd out and right on the even one, with a pan for each input. Use them for in-ear monitors. Unlinked, each out is its own mono mix\(app.session.isLinked(pair: 0) ? "" : ", and outs 1 and 2 are Aux 1 and Aux 2"). Linking or unlinking turns levels into pans and back, so both outs keep sounding the same, except that linking drops the even out's own EQ, compressor, delay and limit.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                Section("Keyboard") {
+                    Toggle("Channel 9, Keys, from a keyboard's USB audio", isOn: keysOn)
+                    Text("Off, a keyboard plugged in by USB is left alone and there's no channel 9. Turn it off when the piano comes from Jammer, as its Piano input, rather than from the keyboard itself.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Section("Jammer") {
-                    Toggle("Inputs 1–2 from Jammer", isOn: jammerLink)
+                    Toggle("Inputs 1–5 from Jammer", isOn: jammerLink)
                     Text(jammerNote).font(.caption).foregroundStyle(.secondary)
                 }
                 Section("Input names") {
@@ -78,12 +83,16 @@ struct SetupView: View {
 
     private func isAudioBox(_ name: String) -> Bool { name.contains("1818") }
 
-    /// Turning it on names inputs 1 and 2 for Jammer, for as long as it's on.
+    private var keysOn: Binding<Bool> {
+        Binding(get: { app.session.keysOff != true }, set: { app.session.keysOff = !$0 })
+    }
+
+    /// Turning it on names inputs 1 to 5 for Jammer, for as long as it's on.
     private var jammerLink: Binding<Bool> {
         Binding(get: { app.session.jammerLink == true }, set: { on in
             var s = app.session
             s.jammerLink = on
-            s.fixLockedNames()
+            s.fixLockedNames(unlinking: !on)
             app.session = s
         })
     }
@@ -100,10 +109,10 @@ struct SetupView: View {
 
     private var jammerNote: String {
         if app.session.jammerLink != true {
-            return "Jammer's main left and right can come in on inputs 1 and 2 in place of the jacks. Jammer still hears the real inputs 1 and 2."
+            return "Jammer's bass, synths, mandolin, drums and keys can come in on inputs 1 to 5 in place of the jacks, each to send wherever you like. Jammer still hears the real inputs 1 and 2. Jack 4 is added to Drums, for an electronic kit's own sound; jacks 3 and 5 go unheard."
         }
         if app.jammerLinkFailed { return "Couldn't open the connection to Jammer." }
-        if app.status.jammerAlive { return "Jammer is playing into inputs 1 and 2." }
-        return "Waiting for Jammer. Set its audio output to the AudioBox and it plays into inputs 1 and 2 instead of out of the jacks."
+        if app.status.jammerAlive { return "Jammer is playing into inputs 1 to 5." }
+        return "Waiting for Jammer. Set its audio output to the AudioBox and it plays into inputs 1 to 5 instead of out of the jacks."
     }
 }

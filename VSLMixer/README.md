@@ -129,7 +129,7 @@ touches the Swift runtime.
   mutes and masters are atomics, smoothed over ~5 ms on the IO thread.
 - Recording copies raw inputs into a lock-free ring buffer (~5 s); a writer
   thread drains it to eight mono 24-bit WAVs via ExtAudioFile, plus one
-  for Keys while it's plugged in and two more with Jammer linked (see
+  for Keys while it's there and two more with Jammer linked (see
   below).
 - The IO thread keeps the last 4096 samples of every input and every mix
   sum (before processing) for the EQ editor's spectrum; `Spectrum.swift`
@@ -259,28 +259,39 @@ and pan as the rest.  Its first two channels are mixed to mono.
   `keyboard_ppm` and `keyboard_underruns` in the engine's status show how
   that's going.
 - Unplugged, the strip goes away and its settings are kept.
+- Setup's **Keyboard** toggle turns it off (`Session.keysOff`): with Jammer
+  playing the piano's sound itself on input 5, a second piano strip is only
+  confusing.
 - Recordings get a Keys track, "09 Keys.wav", while it's there.
 - Sessions and scenes from before it get a ninth channel, pulled down
   everywhere.
 
-### Jammer on inputs 1 and 2
+### Jammer on inputs 1 to 5
 
 Jammer (`~/code/jammer`) is the owner's live rig: a synth played from MIDI
 pedals, a breath controller, a whistle microphone and a mandolin.  On the
 Scarlett it reads inputs 1 and 2 and plays out of outputs 1 and 2.  With the
-AudioBox, **Inputs 1–2 from Jammer** in Setup splices it in: Jammer still
+AudioBox, **Inputs 1–5 from Jammer** in Setup splices it in: Jammer still
 reads the box's real inputs 1 and 2 itself (any number of apps can read one
-device's inputs), and its main left and right come into the mixer as inputs
-1 and 2 in place of those jacks, with the usual EQ, compressor and sends.
-Meters, spectra and recordings all see Jammer there.  Turning it on renames
-inputs 1 and 2 to "Jammer L" and "Jammer R" if they still have their default
-names.
+device's inputs), and its five stems -- bass, synths, mandolin, drums and
+keys, each mono -- come into the mixer as inputs 1 to 5 in place of those
+jacks, with the usual EQ, compressor and sends: one output each for a sound
+person, and as much of each as a monitor mix wants.  Meters, spectra and
+recordings all see Jammer there.  Turning it on renames inputs 1 to 5 to
+"Bass", "Synths", "Mandolin", "Drums" and "Piano" if they still have their
+default names.
+
+Jack 4 is the exception: it's added to the drums rather than replaced by
+them.  It's where an electronic kit's own sound comes in, so input 4 is all
+the drums there are, on one fader, and the kit plays on if Jammer stops.
+Jacks 3 and 5 go unheard.
 
 Recording while it's on also keeps what Jammer was fed, so a take could be
 run through Jammer again later:
 
 - The jacks themselves, as "09 In 1 (jack).wav" and "10 In 2 (jack).wav"
-  (10 and 11 when Keys is 09), alongside "01 Jammer L" and "02 Jammer R".  The IO proc copies them
+  (10 and 11 when Keys is 09), alongside the stems' tracks, "01 Bass" to
+  "05 Piano".  The IO proc copies them
   aside before the ring replaces them (`mx_engine_record_start`'s `jacks`).
 - "Jammer MIDI.mid", what was played on every MIDI device
   (`MidiRecorder.swift`): CoreMIDI lets any number of apps read a device, so
@@ -319,11 +330,12 @@ run through Jammer again later:
   Jammer's block shrinks: on the laptop's own output while the box is
   unplugged it writes 512 frames at a time, and back on the box 64.  The
   mandolin goes through Jammer, so a lag left over from the big blocks is
-  heard as the mandolin running late.  With no write for 100 ms, Jammer counts as gone: inputs 1–2 go
-  silent and the status pill says "Waiting for Jammer".
+  heard as the mandolin running late.  With no write for 100 ms, Jammer counts as gone: inputs 1–5 go
+  silent, but for jack 4, and the status pill says "Waiting for Jammer".
 - The sandbox only allows POSIX shared memory named under an application
   group, so `project.yml` has `C58DMTY76R.jefftk.audio` and the segment is
-  `C58DMTY76R.jefftk.audio/link` (shm names max out at 31 characters).
+  `C58DMTY76R.jefftk.audio/link2` (shm names max out at 31 characters;
+  the 2 is for the five-stem layout, since a segment is sized only once).
   Tested with the real box: a stand-in producer's −6 and −20 dBFS tones read
   exactly that on inputs 1 and 2, and Jammer writes 64-frame blocks at the
   box's 48 kHz.

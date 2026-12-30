@@ -138,8 +138,8 @@ extension StatusPill {
             ? String(format: "%.0f kHz", s.sampleRate / 1000) : String(format: "%.1f kHz", s.sampleRate / 1000)
         return "Audio running at \(rate) with a \(s.bufferFrames)-sample buffer; about "
             + String(format: "%.1f", s.latencyMs) + " ms from analog input to analog output"
-            + (s.jammerLinked ? (s.jammerAlive ? ". Inputs 1–2 are Jammer's left and right."
-                                 : ". Inputs 1–2 are silent until Jammer plays into them.") : "")
+            + (s.jammerLinked ? (s.jammerAlive ? ". Inputs 1–5 are Jammer's bass, synths, mandolin, drums (with jack 4) and keys."
+                                 : ". Inputs 1–5 are silent, but for jack 4, until Jammer plays into them.") : "")
     }
 }
 

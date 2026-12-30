@@ -218,7 +218,7 @@ struct mx_engine {
     mx_post_hook hook;
     void *hook_ctx;
 
-    // ---- Jammer on inputs 1 and 2 (jammer_link.h)
+    // ---- Jammer on inputs 1 to 5 (jammer_link.h)
     jammer_link *link;        // mapped once by the UI thread, never unmapped
     _Atomic bool link_on;
     _Atomic int32_t link_lag;  // IO thread: frames between Jammer's writes and our reads
@@ -656,7 +656,9 @@ static float *locate(const AudioBufferList *l, int want, int *stride) {
     return NULL;
 }
 
-// Jammer's left and right into channels 0 and 1 of interleaved `dst`.  Both
+// Jammer's stems into the first JL_CHANNELS channels of interleaved `dst`,
+// in place of what the jacks had put there -- but added to it on the drums'
+// (JL_DRUMS), which keep their jack.  Both
 // apps run off the box's clock, so the ring doesn't drift; this stays a
 // little behind Jammer's writes, by its block plus two of ours, and only
 // jumps (a click) if the two threads' timing gets far enough apart to need
@@ -687,8 +689,10 @@ static void link_read(mx_engine *e, float *dst, int frames) {
     }
     for (int i = 0; i < frames; i++) {
         const float *f = l->audio[(e->link_rd + i) & (JL_FRAMES - 1)];
-        dst[i * MX_CHANNELS] = e->link_synced ? f[0] : 0;
-        dst[i * MX_CHANNELS + 1] = e->link_synced ? f[1] : 0;
+        for (int c = 0; c < JL_CHANNELS; c++) {
+            float jack = c == JL_DRUMS ? dst[i * MX_CHANNELS + c] : 0;
+            dst[i * MX_CHANNELS + c] = jack + (e->link_synced ? f[c] : 0);
+        }
     }
     if (e->link_synced) e->link_rd += frames;
 }
