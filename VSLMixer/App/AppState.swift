@@ -60,7 +60,7 @@ struct AudioStatus: Equatable {
     var bufferFrames = 0
     var latencyMs = 0.0
     var dropouts = 0
-    var jammerLinked = false   // inputs 1–5 are taken from Jammer
+    var jammerLinked = false   // Jammer's channels are wanted
     var jammerAlive = false    // and Jammer is playing into them
     var keyboard = false       // channel 9's keyboard is plugged in
 }
@@ -68,13 +68,12 @@ struct AudioStatus: Equatable {
 struct ActiveRecording {
     let folder: URL
     let started: Date
-    let names: [String]   // the inputs recorded: the jacks, and the keyboard if it was there
+    let inputs: [(channel: Int, name: String)]   // a file for each, in this order
     let sampleRate: Double
-    /// With Jammer linked: jacks 1 and 2 too, since inputs 1 to 5 are
-    /// Jammer, and the MIDI played into it.
+    /// With Jammer linked, the MIDI played into it is recorded too.
     let jammer: Bool
 
-    var tracks: Int { names.count + (jammer ? 2 : 0) }
+    var tracks: Int { inputs.count }
 }
 
 @MainActor @Observable
@@ -193,9 +192,9 @@ final class AppState {
                 \(self.status.latencyMs, format: .fixed(precision: 1), privacy: .public) ms in to out
                 """)
         case Int32(MX_ERR_NO_DEVICE):
-            status.state = .problem("Interface not connected")
+            status.state = .problem(session.deviceUID == MX_UID_M4 ? "M4 not connected" : "Interface not connected")
         case Int32(MX_ERR_TOO_FEW_CHANNELS):
-            status.state = .problem("This interface has fewer than 8 inputs and outputs")
+            status.state = .problem("This interface has too few inputs and outputs")
         default:
             status.state = .problem("Couldn't start audio (error \(err))")
         }
@@ -218,9 +217,9 @@ final class AppState {
         status.keyboard = st.keyboard
     }
 
-    /// The inputs on show: the jacks, and channel 9 while its keyboard is
-    /// plugged in.  It's last, so hiding it doesn't renumber anything.
-    var shownChannelCount: Int { status.keyboard ? channelCount : jackCount }
+    /// The inputs with strips, in order: the jacks and Jammer's channels, as
+    /// the mode has them, and channel 9 while its keyboard is plugged in.
+    var shownInputs: [Int] { session.shownInputs(keyboard: status.keyboard) }
 
     /// Every half second: notice stalls, unplugs and outside sample-rate
     /// changes, and bring the audio back without anyone touching the laptop.
@@ -228,6 +227,7 @@ final class AppState {
         now = Date()
         updateRecordingTimeLeft()
         updateSleepAssertion()
+        exchangeMode()
         guard permissionGranted else { return }
         var st = mx_stats()
         mx_engine_get_stats(engine, &st)
@@ -265,6 +265,20 @@ final class AppState {
         } else if stalledTicks == 0 && status.state != .running {
             status.state = .running
         }
+    }
+
+    /// Jammer's Rig menu asks for modes, and has already asked whoever's at it
+    /// if this board is worth keeping: it's told so here, twice a second.
+    private func exchangeMode() {
+        func exchange() -> RigMode? {
+            var flags: UInt32 = 0
+            if session.boardTouched { flags |= UInt32(MX_BOARD_TOUCHED) }
+            if recording != nil { flags |= UInt32(MX_BOARD_RECORDING) }
+            return RigMode(rawValue: Int(mx_engine_exchange_mode(engine, Int32(session.mode?.rawValue ?? 0), flags)))
+        }
+        guard let wanted = exchange() else { return }
+        loadMode(wanted)
+        _ = exchange()   // so Jammer follows without waiting for the next time
     }
 
     private func readMeters() {
@@ -369,11 +383,13 @@ final class AppState {
         if session.jammerLink == true && midiRecorder == nil { midiRecorder = MidiRecorder() }
         let linkFailed = !mx_engine_set_jammer_link(engine, session.jammerLink == true)
         if linkFailed != jammerLinkFailed { jammerLinkFailed = linkFailed }
+        mx_engine_set_drums_jack(engine, Int32(session.drumsJack ?? -1))
         for p in 0..<pairCount { mx_engine_set_linked(engine, Int32(p), session.isLinked(pair: p)) }
+        let sparesOff = session.sparesOff
         for (c, ch) in session.channels.enumerated() {
             var s = ch.engineSettings
             mx_engine_set_channel(engine, Int32(c), &s)
-            mx_engine_set_mute(engine, Int32(c), ch.muted)
+            mx_engine_set_mute(engine, Int32(c), ch.muted || sparesOff.contains(c))
         }
         for (m, mix) in session.mixes.enumerated() {
             var s = mix.processing.engineSettings
@@ -427,14 +443,19 @@ final class AppState {
             return
         }
         let jammer = session.jammerLink == true
-        let keyboard = status.keyboard
-        let err = folder.path.withCString { mx_engine_record_start(engine, $0, jammer, keyboard) }
+        // Every strip, and then the jacks that have none because they only
+        // feed Jammer: with the MIDI, what it takes to play this through
+        // Jammer again.  Its --render finds them by these names.
+        let inputs = shownInputs.map { ($0, session.channels[$0].name) }
+            + session.jammerJacks.map { ($0, "In \($0 + 1) (jack)") }
+        let mask = inputs.reduce(UInt32(0)) { $0 | 1 << UInt32($1.0) }
+        let err = folder.path.withCString { mx_engine_record_start(engine, $0, mask) }
         if err != 0 {
             recordingError = "Couldn't create the recording files"
             return
         }
         recording = ActiveRecording(folder: folder, started: Date(),
-                                    names: session.channels.prefix(keyboard ? channelCount : jackCount).map(\.name),
+                                    inputs: inputs,
                                     sampleRate: status.sampleRate, jammer: jammer)
         if jammer {
             midiRecorder?.start(engine: engine, sampleRate: status.sampleRate)
@@ -467,13 +488,10 @@ final class AppState {
             midiRecorder?.stop(writingTo: rec.folder.appendingPathComponent("Jammer MIDI.mid"),
                                sampleRate: rec.sampleRate)
         }
-        // The engine writes in1.wav ... in8.wav, and jack1.wav and jack2.wav
-        // under Jammer; give them the channel names.
-        var renames = rec.names.enumerated().map { c, name in ("in\(c + 1)", name) }
-        if rec.jammer { renames += [("jack1", "In 1 (jack)"), ("jack2", "In 2 (jack)")] }
-        for (i, (file, name)) in renames.enumerated() {
+        // The engine names them in1.wav and so on; give them the channel names.
+        for (i, (channel, name)) in rec.inputs.enumerated() {
             let safe = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
-            let from = rec.folder.appendingPathComponent("\(file).wav")
+            let from = rec.folder.appendingPathComponent("in\(channel + 1).wav")
             let to = rec.folder.appendingPathComponent(String(format: "%02d %@.wav", i + 1, safe))
             try? FileManager.default.moveItem(at: from, to: to)
         }
@@ -527,7 +545,11 @@ final class AppState {
     private func writeCurrent(as name: String) {
         try? FileManager.default.createDirectory(at: Self.scenesFolder, withIntermediateDirectories: true)
         if let data = try? JSONEncoder().encode(MixerScene(channels: session.channels, mixes: session.mixes,
-                                                                  linkedPairs: session.linkedPairs)) {
+                                                                  linkedPairs: session.linkedPairs,
+                                                                  rigMode: session.mode?.rawValue ?? 0,
+                                                                  sparesOn: session.sparesOn,
+                                                                  jammerLink: session.jammerLink == true,
+                                                                  keysOff: session.keysOff == true)) {
             try? data.write(to: Self.sceneURL(name), options: .atomic)
         }
     }
@@ -542,6 +564,8 @@ final class AppState {
                   var scene = try? JSONDecoder().decode(MixerScene.self, from: data) else { return }
             Mix.migrateNames(&scene.mixes, from: scene.auxNames)
             Session.addKeyboard(channels: &scene.channels, mixes: &scene.mixes)
+            Session.addVirtuals(channels: &scene.channels, mixes: &scene.mixes,
+                                linked: Session.hadJammer(scene.channels))
             guard scene.channels.count == channelCount, scene.mixes.count == mixCount else { return }
             FaderScale.migrate(&scene.mixes, from: scene.faderTaper)
             incoming = scene
@@ -554,17 +578,48 @@ final class AppState {
         // The scene's mixes were saved with its linking, so it's restored
         // as is, not converted the way Setup's toggles do.
         if let l = incoming.linkedPairs, l.count == pairCount { s.linkedPairs = l }
+        if let mode = incoming.rigMode.flatMap(RigMode.init(rawValue:)) {
+            s.rigMode = mode.rawValue
+            s.sparesOn = incoming.sparesOn
+            s.deviceUID = mode.isM4 ? MX_UID_M4 : ""
+            s.jammerLink = true
+        } else if incoming.rigMode != nil {
+            s.rigMode = nil
+            if s.deviceUID == MX_UID_M4 { s.deviceUID = "" }
+            s.jammerLink = incoming.jammerLink
+            s.keysOff = incoming.keysOff
+        }
         s.fixLockedNames()
+        replaceBoard(with: s)
+    }
+
+    /// Sets the board up for a mode, keeping the old one as Previous.
+    func loadMode(_ mode: RigMode) {
+        writeCurrent(as: Self.previousScene)
+        var s = session
+        s.load(mode)
+        replaceBoard(with: s)
+        engineLog.info("loaded mode \(mode.label, privacy: .public)")
+    }
+
+    private func replaceBoard(with s: Session) {
+        // A recording's files are the inputs it started with.
+        if s.rigMode != session.rigMode || s.jammerLink != session.jammerLink { stopRecording() }
         leaveHiddenMixes(in: s)
         session = s
         refreshScenes()
     }
 
-    /// Steps off any output that `s` doesn't show (the odd out of a linked
-    /// pair) onto the stereo mix that replaces it.
+    /// Steps off any output that `s` doesn't show: the odd out of a linked
+    /// pair, onto the stereo mix that replaces it, or one the interface
+    /// doesn't have, onto the first.  And out of any hidden strip's editor.
     func leaveHiddenMixes(in s: Session) {
-        if !s.shownMixes.contains(selectedMix) { selectedMix -= 1 }
+        if !s.shownMixes.contains(selectedMix) {
+            selectedMix = s.shownMixes.contains(selectedMix - 1) ? selectedMix - 1 : 0
+        }
         switch route {
+        case .eq(.input(let c)), .comp(.input(let c)):
+            if !s.shownInputs(keyboard: status.keyboard).contains(c) { route = .mixer }
         case .eq(.output(let m)), .comp(.output(let m)):
             if !s.shownMixes.contains(m) { route = .mixer }
         default:
@@ -588,10 +643,17 @@ final class AppState {
     private static func loadSession() -> Session? {
         guard let data = try? Data(contentsOf: stateURL),
               var s = try? JSONDecoder().decode(Session.self, from: data) else { return nil }
+        if s.channels.count < channelCount {
+            // About to be converted, and then saved over: keep the original.
+            let kept = stateURL.deletingLastPathComponent()
+                .appendingPathComponent("session with \(s.channels.count) channels.json")
+            try? data.write(to: kept, options: .withoutOverwriting)
+        }
         Mix.migrateNames(&s.mixes, from: s.auxNames)
         s.auxNames = Mix.currentAuxNames
         s.migrateLinks()
         Session.addKeyboard(channels: &s.channels, mixes: &s.mixes)
+        Session.addVirtuals(channels: &s.channels, mixes: &s.mixes, linked: s.jammerLink == true)
         guard s.channels.count == channelCount, s.mixes.count == mixCount,
               s.mixes.allSatisfy({ $0.sends.count == channelCount }) else { return nil }
         FaderScale.migrate(&s.mixes, from: s.faderTaper)

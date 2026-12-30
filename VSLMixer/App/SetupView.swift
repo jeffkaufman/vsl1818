@@ -12,12 +12,16 @@ struct SetupView: View {
                 Section("Audio interface") {
                     Picker("Interface", selection: $app.session.deviceUID) {
                         // The AudioBox is stored as "" rather than by its device ID,
-                        // because macOS bakes the USB port into that ID.
+                        // because macOS bakes the USB port into that ID, and
+                        // the M4 likewise.
                         if !devices.contains(where: { isAudioBox($0.name) }) {
                             Text("AudioBox 1818VSL (not connected)").tag("")
                         }
+                        if !devices.contains(where: { isM4($0.name) }) {
+                            Text("MOTU M4 (not connected)").tag(MX_UID_M4)
+                        }
                         ForEach(devices, id: \.uid) { d in
-                            Text(d.name).tag(isAudioBox(d.name) ? "" : d.uid)
+                            Text(d.name).tag(isAudioBox(d.name) ? "" : isM4(d.name) ? MX_UID_M4 : d.uid)
                         }
                     }
                     Picker("Sample rate", selection: $app.session.sampleRate) {
@@ -33,7 +37,7 @@ struct SetupView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("Outputs") {
-                    ForEach(0..<pairCount, id: \.self) { p in
+                    ForEach(0..<(app.session.jacksThere / 2), id: \.self) { p in
                         Toggle(p == 0 ? "Outs 1+2 as Main" : "Outs \(2 * p + 1)+\(2 * p + 2) as one stereo mix",
                                isOn: linked(p))
                     }
@@ -42,16 +46,25 @@ struct SetupView: View {
                 }
                 Section("Keyboard") {
                     Toggle("Channel 9, Keys, from a keyboard's USB audio", isOn: keysOn)
-                    Text("Off, a keyboard plugged in by USB is left alone and there's no channel 9. Turn it off when the piano comes from Jammer, as its Piano input, rather than from the keyboard itself.")
+                    Text("Off, a keyboard plugged in by USB is left alone and there's no channel 9. Turn it off when the piano comes from Jammer, as its Keyboard channel, rather than from the keyboard itself.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("Jammer") {
-                    Toggle("Inputs 1–5 from Jammer", isOn: jammerLink)
+                    Toggle("Channels from Jammer", isOn: jammerLink)
                     Text(jammerNote).font(.caption).foregroundStyle(.secondary)
                 }
+                if app.session.jammerLink == true, let mode = app.session.mode {
+                    Section("Spare inputs") {
+                        ForEach(mode.spares, id: \.self) { c in
+                            Toggle(app.session.jacks(of: .input(c)), isOn: spareOn(c))
+                        }
+                        Text("Nothing is meant for these. Off, they have no strip and aren't heard. Loading a mode turns them off.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 Section("Input names") {
-                    ForEach(0..<app.shownChannelCount, id: \.self) { c in
-                        TextField(c == keyboardChannel ? Session.keysName : "In \(c + 1)", text: $app.session.channels[c].name)
+                    ForEach(app.shownInputs, id: \.self) { c in
+                        TextField(app.session.jacks(of: .input(c)), text: $app.session.channels[c].name)
                             .disabled(app.session.nameLocked(.input(c)))
                             .help(app.session.nameLock(.input(c)) ?? "")
                     }
@@ -82,17 +95,24 @@ struct SetupView: View {
     }
 
     private func isAudioBox(_ name: String) -> Bool { name.contains("1818") }
+    /// As the engine's is_m4 has it.
+    private func isM4(_ name: String) -> Bool { name == "M4" || name.contains("MOTU M4") }
 
     private var keysOn: Binding<Bool> {
         Binding(get: { app.session.keysOff != true }, set: { app.session.keysOff = !$0 })
     }
 
-    /// Turning it on names inputs 1 to 5 for Jammer, for as long as it's on.
+    /// Turning it on hides the jacks only Jammer listens to.
     private var jammerLink: Binding<Bool> {
-        Binding(get: { app.session.jammerLink == true }, set: { on in
+        Binding(get: { app.session.jammerLink == true }, set: { app.session.jammerLink = $0 })
+    }
+
+    /// Turning one off hides its strip, so leave its editor.
+    private func spareOn(_ c: Int) -> Binding<Bool> {
+        Binding(get: { app.session.sparesOn?.contains(c) == true }, set: { on in
             var s = app.session
-            s.jammerLink = on
-            s.fixLockedNames(unlinking: !on)
+            s.sparesOn = ((s.sparesOn ?? []).filter { $0 != c } + (on ? [c] : [])).sorted()
+            app.leaveHiddenMixes(in: s)
             app.session = s
         })
     }
@@ -109,10 +129,11 @@ struct SetupView: View {
 
     private var jammerNote: String {
         if app.session.jammerLink != true {
-            return "Jammer's bass, synths, mandolin, drums and keys can come in on inputs 1 to 5 in place of the jacks, each to send wherever you like. Jammer still hears the real inputs 1 and 2. Jack 4 is added to Drums, for an electronic kit's own sound; jacks 3 and 5 go unheard."
+            return "What Jammer plays -- keyboard, percussion, mandolin, bass and synths -- can come in on channels of its own, each to send wherever you like. The jacks it listens to then have no strips."
         }
         if app.jammerLinkFailed { return "Couldn't open the connection to Jammer." }
-        if app.status.jammerAlive { return "Jammer is playing into inputs 1 to 5." }
-        return "Waiting for Jammer. Set its audio output to the AudioBox and it plays into inputs 1 to 5 instead of out of the jacks."
+        let mode = app.session.mode.map { "Set up for \($0.label). " } ?? "No mode loaded: pick one in Jammer's Rig menu. "
+        return mode + (app.status.jammerAlive ? "Jammer is playing into its channels."
+                       : "Waiting for Jammer. Set its audio output to the same interface as this.")
     }
 }

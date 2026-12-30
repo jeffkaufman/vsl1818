@@ -13,6 +13,7 @@
 		326EAD56022BE75F95452ADE /* RemoteServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E0DFCF52D113E3201DDABDA /* RemoteServer.swift */; };
 		431C4883541EA5EA5A3E7B4B /* SetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CAD59A8D2884FB5F2B742EF /* SetupView.swift */; };
 		4603788D788AB94B49E01462 /* VSLMixerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1397C412A225382AEE6B5D1F /* VSLMixerApp.swift */; };
+		5B8FC6693C4F31578DE8DD60 /* RigMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2E6CC7820DC37F3CF9567D4 /* RigMode.swift */; };
 		5C45ED2DBC0BFA63C5F1BEBF /* Remote in Resources */ = {isa = PBXBuildFile; fileRef = 97F20EAB97230A4FFA664619 /* Remote */; };
 		8ECFD268EAE5AB05FFB32314 /* Model.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28BC57E3B34DBFA3A2DD7388 /* Model.swift */; };
 		900FD2B85E04C4EE5A5927E6 /* Controls.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7C195680883985036E5C05A /* Controls.swift */; };
@@ -43,6 +44,7 @@
 		B70ACB1000F3175853342805 /* BridgingHeader.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = BridgingHeader.h; sourceTree = "<group>"; };
 		C00A84D438A36AC9BA1F0524 /* VSLMixer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = VSLMixer.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		C0AE8066A9AAF60F1B6B4D8A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		E2E6CC7820DC37F3CF9567D4 /* RigMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RigMode.swift; sourceTree = "<group>"; };
 		F1058A8B893CCBDD6CC82D23 /* engine.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = engine.c; sourceTree = "<group>"; };
 		F7C195680883985036E5C05A /* Controls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Controls.swift; sourceTree = "<group>"; };
 		FDBC52C213B306A29FAA48BE /* jammer_link.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = jammer_link.h; sourceTree = "<group>"; };
@@ -91,6 +93,7 @@
 				28BC57E3B34DBFA3A2DD7388 /* Model.swift */,
 				4B60ADA679F4846CB65B9811 /* PhonesView.swift */,
 				6E0DFCF52D113E3201DDABDA /* RemoteServer.swift */,
+				E2E6CC7820DC37F3CF9567D4 /* RigMode.swift */,
 				9CAD59A8D2884FB5F2B742EF /* SetupView.swift */,
 				83E8667764CB34337AF8045F /* Spectrum.swift */,
 				668C6A19A5BCF98320DC00D2 /* Theme.swift */,
@@ -179,6 +182,7 @@
 				8ECFD268EAE5AB05FFB32314 /* Model.swift in Sources */,
 				9DC1975726937519DADFE27A /* PhonesView.swift in Sources */,
 				326EAD56022BE75F95452ADE /* RemoteServer.swift in Sources */,
+				5B8FC6693C4F31578DE8DD60 /* RigMode.swift in Sources */,
 				431C4883541EA5EA5A3E7B4B /* SetupView.swift in Sources */,
 				298147434C2DFA3F5153B897 /* Spectrum.swift in Sources */,
 				9C42A8899C21EFB9B2AFAF87 /* Theme.swift in Sources */,

@@ -184,7 +184,7 @@ function onState(next) {
       else if (kind === 'fx' && next.inputs[a].fx && S.inputs[a].fx) next.inputs[a].fx = S.inputs[a].fx;
     }
   }
-  const uses = (st) => st.mixes.map((m) => m.use + m.stereo).join();
+  const uses = (st) => st.mixes.map((m) => m.use + m.stereo).join() + st.shown.join();
   const structureChanged = !S || S.board !== next.board || uses(S) !== uses(next);
   S = next;
   if (next.board) { denied = false; unlocking = false; }
@@ -220,7 +220,7 @@ function route() {
   }
   if (parts[0] === 'board') {
     if (parts[1] === 'ch' && parts[2] != null) {
-      return { kind: 'channel', ch: clamp(Number(parts[2]) || 0, 0, 7), tab: parts[3] === 'comp' ? 'comp' : 'eq' };
+      return { kind: 'channel', ch: clamp(Number(parts[2]) || 0, 0, (S ? S.inputs.length : 1) - 1), tab: parts[3] === 'comp' ? 'comp' : 'eq' };
     }
     const mix = parts[1] === 'mix' ? Number(parts[2]) : Number(store.get(LAST_MIX_KEY));
     return { kind: 'board', mix: clamp(mix || 0, 0, 7) };
@@ -412,7 +412,7 @@ function sendRow(mix, ch, board) {
 
   function update() {
     const input = S.inputs[ch];
-    name.replaceChildren(h('span', { class: 'num' }, String(ch + 1)), input.name);
+    name.replaceChildren(h('span', { class: 'num' }, input.num), input.name);
     db.textContent = fmtDb(dbAt(get()));
     tag.hidden = !input.muted;
     el.classList.toggle('dim', input.muted);
@@ -487,7 +487,7 @@ function auxScreen(mix) {
   document.body.classList.add('tinted');
   setColors(document.body, mix);
   const title = h('div', { class: 'title' }, h('b'), h('span'));
-  const rows = [...Array(S.inputs.length).keys()].map((ch) => sendRow(mix, ch, false));
+  const rows = S.shown.map((ch) => sendRow(mix, ch, false));
   const master = masterRow(mix);
   const el = h('div', { style: 'display:contents' },
     h('header', { class: 'bar' },
@@ -514,7 +514,7 @@ function boardScreen(mix) {
   const chips = h('nav', { class: 'chips', 'aria-label': 'Outputs' });
   const list = h('div', { class: 'list' });
   setColors(list, mix);
-  const rows = [...Array(S.inputs.length).keys()].map((ch) => sendRow(mix, ch, true));
+  const rows = S.shown.map((ch) => sendRow(mix, ch, true));
   list.append(...rows.map((r) => r.el));
   const master = masterRow(mix);
   setColors(master.el, mix);
@@ -603,7 +603,7 @@ function channelScreen(ch, tab) {
   function update() {
     const input = S.inputs[ch];
     title.firstChild.textContent = input.name;
-    title.lastChild.textContent = `In ${ch + 1}`;
+    title.lastChild.textContent = input.jack;
     mute.textContent = input.muted ? 'Muted' : 'Mute';
     mute.setAttribute('aria-pressed', String(input.muted));
     editor.update();

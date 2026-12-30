@@ -1,0 +1,170 @@
+import Foundation
+
+/// The setups the rig plays gigs in: which interface, what's plugged into
+/// which jack, and where everything goes.  Jammer's Rig menu picks one
+/// (Engine/jammer_link.h), and loading it replaces the board.  Jammer's half
+/// of the same table, which jacks it listens to and what it starts with, is
+/// in its rigmode.h: change both together.
+enum RigMode: Int, CaseIterable {
+    case a = 1   // 1818: we run mains and monitors
+    case b       // 1818: we run our monitors, the venue runs mains
+    case c       // M4: we run everything, for when something's died
+    case d       // M4: the venue runs everything, the piano is Jammer's
+    case e       // M4: the venue runs everything, the piano is the keyboard's own
+
+    var isM4: Bool { self == .c || self == .d || self == .e }
+
+    var label: String {
+        switch self {
+        case .a: "A: 1818, we run everything"
+        case .b: "B: 1818, our monitors, venue mains"
+        case .c: "C: M4, we run everything"
+        case .d: "D: M4, venue runs everything, piano from Jammer"
+        case .e: "E: M4, venue runs everything, piano from the keyboard"
+        }
+    }
+
+    /// The jack the electronic kit's own sound is on, added to Percussion.
+    /// In C there isn't one free, and Jammer plays all the drums.
+    var drumsJack: Int? {
+        switch self {
+        case .a, .b: 3
+        case .c: nil
+        case .d, .e: 2
+        }
+    }
+
+    /// The jacks that are only there for Jammer: its mic, the mandolin, and
+    /// the kit.  What they turn into has a strip, so they don't.
+    var jammerJacks: [Int] {
+        switch self {
+        case .a, .b: [0, 1, 3]
+        case .c: [0, 2]
+        case .d, .e: [0, 1, 2]
+        }
+    }
+
+    private var fiddle: Int? {
+        switch self {
+        case .a, .b: 2
+        case .c: 3
+        case .d, .e: nil
+        }
+    }
+
+    private var caller: Int? {
+        switch self {
+        case .a: 7
+        case .c: 1
+        default: nil
+        }
+    }
+
+    /// Jammer's channels in this mode.  In E the keyboard plays its own
+    /// sound, out of its own jacks.
+    var virtuals: [Int] { Virtual.allCases.filter { self != .e || $0 != .keyboard }.map(\.channel) }
+
+    /// Jacks with nothing meant for them.  Off, and without strips, until
+    /// they're turned on in Setup (`Session.sparesOn`).
+    var spares: [Int] {
+        (0..<(isM4 ? 4 : jackCount)).filter { !jammerJacks.contains($0) && $0 != fiddle && $0 != caller }
+    }
+
+    /// Every input that can have a strip, in the order they're shown: the fiddle, then
+    /// what Jammer plays, then the other jacks.
+    var inputs: [Int] {
+        let jacks = (0..<(isM4 ? 4 : jackCount)).filter { !jammerJacks.contains($0) && $0 != fiddle }
+        return [fiddle].compactMap { $0 } + virtuals + jacks
+    }
+
+    /// The board it starts as.  Outs that feed the venue have one thing on
+    /// each at 0 dB.  What we listen to directly starts as a rough mix at
+    /// −10 dB, with its master all the way down.  Spare jacks start off
+    /// everywhere: there may be nothing on them but an open preamp.
+    var board: (channels: [ChannelSettings], mixes: [Mix], linkedPairs: [Bool]) {
+        let ourMains = self == .a || self == .c
+        let links = [ourMains, false, false, false]
+        var channels = Session.initial.channels
+        if let fiddle { channels[fiddle].name = "Fiddle" }
+        if let caller { channels[caller].name = "Caller" }
+        if self == .c {
+            // The mandolin's pickup is on a line input, which loads it down
+            // and dulls it: by up to 13 dB, around 3 to 6 kHz.  This undoes it
+            // to within 1 dB rms from 150 Hz to 13 kHz, going by the same
+            // playing into the AudioBox's inputs 2 (instrument) and 5 (line)
+            // on 2026-12-30.  The M4's line inputs may load it differently.
+            let m = Virtual.mandolin.channel
+            channels[m].lowDb = -3; channels[m].lowHz = 370
+            channels[m].midDb = 13; channels[m].midHz = 4500; channels[m].midQ = 0.5
+            channels[m].highDb = -2.5; channels[m].highHz = 7500
+        }
+        var mixes = (0..<mixCount).map { m in
+            Mix(name: Session.defaultName(ofMix: m, linked: m % 2 == 0 && links[m / 2]),
+                sends: Array(repeating: 0, count: channelCount), master: 0)
+        }
+
+        func feed(_ out: Int, _ name: String, _ sources: Virtual...) {
+            mixes[out - 1].name = name
+            mixes[out - 1].master = FaderScale.unity
+            for v in sources { mixes[out - 1].sends[v.channel] = FaderScale.position(forDb: 0) }
+        }
+        func rough(_ out: Int, _ name: String?, without: [Int] = []) {
+            if let name { mixes[out - 1].name = name }
+            let used = virtuals + [fiddle, caller].compactMap { $0 }
+            for c in used where !without.contains(c) {
+                mixes[out - 1].sends[c] = FaderScale.position(forDb: -10)
+            }
+        }
+        func monitors(jeff: Int, cecilia: Int) {
+            let caller = [self.caller].compactMap { $0 }
+            rough(jeff, "Jeff", without: caller)
+            rough(cecilia, "Cecilia", without: caller + [Virtual.bass.channel, Virtual.synths.channel])
+        }
+
+        switch self {
+        case .a:
+            rough(1, nil)
+            monitors(jeff: 7, cecilia: 8)
+        case .b:
+            feed(2, "Keyboard", .keyboard)
+            feed(3, "Percussion", .percussion)
+            feed(4, "Mandolin", .mandolin)
+            feed(5, "Bass", .bass)
+            feed(6, "Synths", .synths)
+            monitors(jeff: 7, cecilia: 8)
+        case .c:
+            rough(1, nil)
+            monitors(jeff: 3, cecilia: 4)
+        case .d:
+            feed(1, "Keyboard", .keyboard)
+            feed(2, "Percussion", .percussion)
+            feed(3, "Mandolin", .mandolin)
+            feed(4, "Bass + Synths", .bass, .synths)
+        case .e:
+            feed(1, "Percussion", .percussion)
+            feed(2, "Mandolin", .mandolin)
+            feed(3, "Bass", .bass)
+            feed(4, "Synths", .synths)
+        }
+        return (channels, mixes, links)
+    }
+}
+
+/// Jammer's channels: not jacks, but what it plays (Engine/jammer_link.h).
+enum Virtual: Int, CaseIterable {
+    case keyboard, percussion, mandolin, bass, synths
+
+    var channel: Int { firstVirtual + rawValue }
+
+    var name: String {
+        switch self {
+        case .keyboard: "Keyboard"
+        case .percussion: "Percussion"
+        case .mandolin: "Mandolin"
+        case .bass: "Bass"
+        case .synths: "Synths"
+        }
+    }
+
+    init?(channel: Int) { self.init(rawValue: channel - firstVirtual) }
+}

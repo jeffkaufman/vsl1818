@@ -9,7 +9,7 @@ struct MixerView: View {
             HeaderBar()
             HStack(spacing: 12 * k) {
                 HStack(spacing: 8 * k) {
-                    ForEach(0..<app.shownChannelCount, id: \.self) { ChannelStrip(index: $0) }
+                    ForEach(app.shownInputs, id: \.self) { ChannelStrip(index: $0) }
                 }
                 MasterStrip()
             }
@@ -138,8 +138,9 @@ extension StatusPill {
             ? String(format: "%.0f kHz", s.sampleRate / 1000) : String(format: "%.1f kHz", s.sampleRate / 1000)
         return "Audio running at \(rate) with a \(s.bufferFrames)-sample buffer; about "
             + String(format: "%.1f", s.latencyMs) + " ms from analog input to analog output"
-            + (s.jammerLinked ? (s.jammerAlive ? ". Inputs 1–5 are Jammer's bass, synths, mandolin, drums (with jack 4) and keys."
-                                 : ". Inputs 1–5 are silent, but for jack 4, until Jammer plays into them.") : "")
+            + (s.jammerLinked ? (s.jammerAlive ? ". Jammer is playing into its channels."
+                                 : ". Jammer's channels are silent, but for any drum kit's own sound, until it plays into them.") : "")
+            + (app.session.mode.map { ". Set up for \($0.label)" } ?? "")
     }
 }
 
@@ -166,7 +167,7 @@ struct RecordButton: View {
         }
         .buttonStyle(.plain)
         .help(app.session.jammerLink == true
-              ? "Record every input, before any processing, to its own WAV file, plus jacks 1 and 2 under Jammer and the MIDI played into it"
+              ? "Record every input, before any processing, to its own WAV file, plus the jacks Jammer listens to and the MIDI played into it"
               : "Record every input, before any processing, to its own WAV file")
         .confirmationDialog("Stop recording?", isPresented: $confirmStop) {
             Button("Stop recording", role: .destructive) { app.toggleRecording() }
@@ -279,7 +280,7 @@ struct MixButton: View {
             if renaming {
                 VStack(alignment: .leading, spacing: 1 * k) {
                     NameField(initial: name, size: 14,
-                              onTab: { app.editingName = Strip.output(mix).neighbor(backward: $0, in: app.session, inputs: app.shownChannelCount) }) { new in
+                              onTab: { app.editingName = Strip.output(mix).neighbor(backward: $0, in: app.session, inputs: app.shownInputs) }) { new in
                         if let new { app.session.mixes[mix].name = new }
                         if app.editingName == .output(mix) { app.editingName = nil }
                     }
@@ -372,7 +373,7 @@ struct ChannelStrip: View {
             MuteButton(muted: muted)
         }
         .padding(10 * k)
-        .frame(minWidth: 112 * k, maxWidth: .infinity)
+        .frame(minWidth: 92 * k, maxWidth: .infinity)
         .background(RoundedRectangle(cornerRadius: 12 * k).fill(Theme.panel))
         .overlay(RoundedRectangle(cornerRadius: 12 * k).stroke(Theme.border))
     }

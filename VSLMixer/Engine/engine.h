@@ -1,5 +1,7 @@
-// Real-time mixing engine for an 8-in / 8-out class-compliant interface,
-// plus a ninth input: a keyboard's own USB audio, mixed to mono.
+// Real-time mixing engine for a class-compliant interface of up to 8 ins and
+// 8 outs (an AudioBox 1818VSL, or a MOTU M4 with its 4 and 4), plus a ninth
+// input, a keyboard's own USB audio mixed to mono, and five more that aren't
+// jacks at all: what Jammer plays (jammer_link.h).
 //
 // Everything that runs on the CoreAudio IO thread lives in C so it never
 // allocates, locks, or touches the Swift runtime.  The UI thread hands
@@ -14,7 +16,13 @@
 // Channel 9 is a USB keyboard's audio, from its own device on its own clock,
 // mixed to mono (mx_engine_poll_keyboard).  Silent while it isn't there.
 #define MX_KEYBOARD 8
-#define MX_CHANNELS 9   // every input strip: the jacks, then the keyboard
+// Channels 10 to 14 are Jammer's: the keyboard, percussion, mandolin, bass and
+// synths, in that order.  Silent while it isn't linked.
+#define MX_VIRTUAL 9
+#define MX_VIRTUALS 5
+#define MX_CHANNELS 14  // every input strip: the jacks, the keyboard, Jammer
+// As a device's uid: the MOTU M4, whichever port it's in.
+#define MX_UID_M4 "@M4"
 #define MX_MIXES 8     // mix m drives out m+1, except in a linked pair (below)
 #define MX_OUTPUTS 8
 #define MX_PAIRS 4     // outs 2p+1 and 2p+2 can be linked into one stereo mix
@@ -51,7 +59,7 @@ typedef struct {
     bool recording;
     uint64_t recorded_frames;
     uint32_t record_overflows;
-    bool jammer_linked;      // inputs 1 to 5 come from Jammer
+    bool jammer_linked;      // the virtual channels come from Jammer
     bool jammer_alive;       // and Jammer is playing into them
     bool keyboard;           // channel 9's keyboard is plugged in and open
     uint32_t keyboard_underruns;   // times its audio ran dry: a gap
@@ -63,11 +71,12 @@ typedef struct mx_engine mx_engine;
 mx_engine *mx_engine_create(void);
 void mx_engine_destroy(mx_engine *e);
 
-// Devices with at least MX_JACKS inputs and 8 outputs.  Returns the count.
+// Devices with at least MX_JACKS inputs and 8 outputs, and the M4.  Returns
+// the count.
 int mx_list_devices(mx_device_info *out, int max);
 
 // device_uid may be NULL or "" to pick an AudioBox 1818VSL, else the first
-// 8x8 device.  Returns 0 on success, an OSStatus, or a negative mx error.
+// 8x8 device, or MX_UID_M4 for the M4.  Returns 0 on success, an OSStatus, or a negative mx error.
 int mx_engine_start(mx_engine *e, const char *device_uid, double sample_rate,
                     uint32_t buffer_frames);
 void mx_engine_stop(mx_engine *e);
@@ -83,10 +92,23 @@ void mx_engine_set_mix_processing(mx_engine *e, int mix, const mx_channel_settin
 void mx_engine_set_mix_mute(mx_engine *e, int mix, bool muted);
 // Delays a mix's output, after its master.  Changes crossfade over ~5 ms.
 void mx_engine_set_mix_delay(mx_engine *e, int mix, float ms);
-// Takes inputs 1 to 5 from Jammer's stems instead of the jacks (see
-// jammer_link.h).  Everything downstream, recording included,
-// sees Jammer there.  False if the shared memory couldn't be opened.
+// Plays Jammer's stems into the virtual channels (see jammer_link.h).
+// Everything downstream, recording included, sees Jammer there.  The jacks
+// stay as they are.  False if the shared memory couldn't be opened.
 bool mx_engine_set_jammer_link(mx_engine *e, bool on);
+// The jack (from 0) added to Jammer's percussion, where an electronic drum
+// kit's own sound comes in, or -1 for none.  It plays whether or not Jammer
+// does.
+void mx_engine_set_drums_jack(mx_engine *e, int jack);
+
+// What the board is, for Jammer to show and to ask about before replacing it.
+#define MX_BOARD_TOUCHED 1     // it's neither blank nor a mode as loaded
+#define MX_BOARD_RECORDING 2
+// Tells Jammer the mode the mixer is in (0 for none) and the board's flags.
+// Call it every so often from the UI thread, since Jammer takes a mixer that
+// hasn't lately for one that isn't running.  Returns the mode Jammer has asked
+// for since the last call, or 0.
+int mx_engine_exchange_mode(mx_engine *e, int mode, unsigned flags);
 // Channel 9 from the input device whose name contains `name` -- a
 // keyboard's USB audio -- its first two channels mixed to mono.  Call it
 // every so often from the UI thread: it opens the device when it appears and
@@ -128,13 +150,11 @@ void mx_engine_read_meters(mx_engine *e, mx_meters *m);
 // windowed FFT doesn't notice.
 void mx_engine_read_scope(mx_engine *e, int source, float out[MX_SCOPE_FRAMES]);
 
-// Records the raw inputs as mono 24-bit WAV files in directory, in1.wav ...
-// in8.wav, and with `keyboard` in9.wav, channel 9.  With Jammer linked
-// inputs 1 to 5 are Jammer, so `jacks` adds jack1.wav and jack2.wav with
-// what came in on the two jacks Jammer listens to (the same as in1 and in2
-// while it isn't).
-int mx_engine_record_start(mx_engine *e, const char *directory, bool jacks,
-                           bool keyboard);
+// Records the inputs whose bits are set in `channels` (bit c for channel c),
+// before any processing, as mono 24-bit WAV files in directory: in1.wav for
+// channel 1, and so on.  A jack Jammer listens to is worth recording even
+// though it has no strip of its own: it's what Jammer was fed.
+int mx_engine_record_start(mx_engine *e, const char *directory, uint32_t channels);
 void mx_engine_record_stop(mx_engine *e);
 // mach_absolute_time() of the recording's first frame as it came in at the
 // converters, for lining up other things with it (MIDI); 0 until known.

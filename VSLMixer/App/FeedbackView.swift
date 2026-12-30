@@ -27,10 +27,11 @@ struct FeedbackView: View {
                 Spacer()
             }
             Grid(horizontalSpacing: 10 * k, verticalSpacing: 10 * k) {
-                ForEach(0..<2, id: \.self) { row in
+                let shown = app.shownInputs
+                let across = shown.count > 8 ? 5 : 4
+                ForEach(Array(stride(from: 0, to: shown.count, by: across)), id: \.self) { first in
                     GridRow {
-                        ForEach(0..<4, id: \.self) { col in
-                            let c = row * 4 + col
+                        ForEach(shown[first..<min(first + across, shown.count)], id: \.self) { c in
                             SpectrumTile(index: c, spectrum: app.inputSpectra[c],
                                          hoverHz: $hoverHz, loudest: c == loudest)
                         }
@@ -46,9 +47,9 @@ struct FeedbackView: View {
     /// The input with the most energy at the hovered frequency, if any has some.
     private func loudestInput() -> Int? {
         guard let f = hoverHz else { return nil }
-        let levels = app.inputSpectra.map { $0.level(from: f / 1.03, to: f * 1.03) ?? -200 }
-        guard let best = levels.indices.max(by: { levels[$0] < levels[$1] }), levels[best] > -80 else { return nil }
-        return best
+        let levels = app.shownInputs.map { ($0, app.inputSpectra[$0].level(from: f / 1.03, to: f * 1.03) ?? -200) }
+        guard let best = levels.max(by: { $0.1 < $1.1 }), best.1 > -80 else { return nil }
+        return best.0
     }
 }
 
@@ -67,7 +68,7 @@ private struct SpectrumTile: View {
             VStack(alignment: .leading, spacing: 6 * k) {
                 HStack(alignment: .lastTextBaseline, spacing: 8 * k) {
                     VStack(alignment: .leading, spacing: 1 * k) {
-                        Text("In \(index + 1)").uiFont(12).foregroundStyle(Theme.secondary)
+                        Text(app.session.jacks(of: .input(index))).uiFont(12).foregroundStyle(Theme.secondary)
                         Text(app.session.channels[index].name).uiFont(15, .semibold).lineLimit(1)
                     }
                     Spacer(minLength: 4 * k)

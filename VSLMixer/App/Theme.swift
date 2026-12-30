@@ -246,7 +246,7 @@ struct NameField: View {
 
 /// A name you rename by clicking it, pressing and holding it, or from its
 /// context menu.  Names on the mixer pass their strip, so Tab can move on to
-/// the next one.  A locked name (Jammer's inputs, Keys) is only shown, with
+/// the next one.  A locked name (Jammer's channels, Keys) is only shown, with
 /// the reason it's locked.
 struct EditableName: View {
     @Environment(AppState.self) private var app
@@ -275,7 +275,7 @@ struct EditableName: View {
                 .help(locked)
         } else if editing {
             NameField(initial: text, size: size, weight: weight,
-                      onTab: strip.map { s in { app.editingName = s.neighbor(backward: $0, in: app.session, inputs: app.shownChannelCount) } }) { new in
+                      onTab: strip.map { s in { app.editingName = s.neighbor(backward: $0, in: app.session, inputs: app.shownInputs) } }) { new in
                 if let new { text = new }
                 setEditing(false)
             }

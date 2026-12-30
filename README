@@ -15,7 +15,8 @@ it talks to the AudioBox directly through CoreAudio.
 - Musicians control their own aux from their phones' browsers, and the
   whole board can be run from a phone with a passcode.
 - A feedback screen showing every input's spectrum.
-- Can take inputs 1-2 from Jammer running alongside it.
+- Can mix what Jammer, running alongside it, plays, on channels of its own.
+- Also runs on a MOTU M4, with four ins and outs, as a backup.
 
 See VSLMixer/README.md for background, measurements, design, building
 and testing.

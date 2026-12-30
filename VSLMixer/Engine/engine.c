@@ -17,7 +17,7 @@
 #define MAX_FRAMES 4096            // largest IO buffer we accept
 #define MAX_DEVICE_CHANNELS 64
 #define RING_FRAMES (1 << 18)      // ~5 s at 48 kHz of recording slack
-#define REC_TRACKS (MX_CHANNELS + 2)   // the inputs, then jacks 1 and 2 under Jammer
+#define REC_TRACKS MX_CHANNELS
 // Inputs and mixes share the processing code: strip c < MX_CHANNELS is an
 // input, strip MX_CHANNELS + m is mix m.
 #define STRIPS (MX_CHANNELS + MX_MIXES)
@@ -176,8 +176,6 @@ struct mx_engine {
     float lim_rel;                  // limiter release, per sample
     double last_in_time;
     float in_scratch[MAX_FRAMES * MX_CHANNELS];
-    float jack_scratch[MAX_FRAMES * 2];   // jacks 1 and 2 while Jammer replaces them
-    const float *jacks;                   // into it, or NULL when they aren't replaced
     double in_host;                       // host time of this cycle's first input frame
     double ticks_per_frame;               // host clock ticks per sample
     float out_scratch[MAX_FRAMES * MX_OUTPUTS];
@@ -218,9 +216,11 @@ struct mx_engine {
     mx_post_hook hook;
     void *hook_ctx;
 
-    // ---- Jammer on inputs 1 to 5 (jammer_link.h)
+    // ---- Jammer on the virtual channels (jammer_link.h)
     jammer_link *link;        // mapped once by the UI thread, never unmapped
     _Atomic bool link_on;
+    _Atomic int drums_jack;   // added to the percussion, or -1
+    uint32_t want_seen;       // UI thread: the last request answered
     _Atomic int32_t link_lag;  // IO thread: frames between Jammer's writes and our reads
     _Atomic bool link_alive;  // IO thread: Jammer has written recently
     uint64_t link_timeout;    // mach ticks without a write before it's gone
@@ -365,6 +365,7 @@ mx_engine *mx_engine_create(void) {
     e->ring = calloc((size_t)RING_FRAMES * REC_TRACKS, sizeof(float));
     if (!e->ring) { free(e); return NULL; }
     for (int c = 0; c < STRIPS; c++) e->pending[c] = default_settings();
+    atomic_store(&e->drums_jack, -1);
     atomic_store(&e->linked[0], true);   // Main on outs 1 and 2
     memset(e->scope, 0, sizeof e->scope);   // touch it now, not on the IO thread
     reset_rt(e, 48000);
@@ -451,7 +452,6 @@ static void record_block(mx_engine *e, const float *in, int in_stride, int frame
     for (int i = 0; i < n; i++) {
         float *dst = &e->ring[((w + i) & (RING_FRAMES - 1)) * REC_TRACKS];
         for (int c = 0; c < MX_CHANNELS; c++) dst[c] = in[i * in_stride + c];
-        for (int j = 0; j < 2; j++) dst[MX_CHANNELS + j] = e->jacks ? e->jacks[i * 2 + j] : dst[j];
     }
     if (e->in_host > 0)
         atomic_store_explicit(&e->rec_origin, e->in_host - (double)w * e->ticks_per_frame,
@@ -656,9 +656,12 @@ static float *locate(const AudioBufferList *l, int want, int *stride) {
     return NULL;
 }
 
-// Jammer's stems into the first JL_CHANNELS channels of interleaved `dst`,
-// in place of what the jacks had put there -- but added to it on the drums'
-// (JL_DRUMS), which keep their jack.  Both
+// The stem each virtual channel is: Jammer sends bass, synths, mandolin,
+// drums and keys.
+static const int VIRTUAL_STEM[MX_VIRTUALS] = {4, 3, 2, 0, 1};
+#define VIRTUAL_PERCUSSION 1
+
+// Jammer's stems into the virtual channels of interleaved `dst`.  Both
 // apps run off the box's clock, so the ring doesn't drift; this stays a
 // little behind Jammer's writes, by its block plus two of ours, and only
 // jumps (a click) if the two threads' timing gets far enough apart to need
@@ -689,10 +692,8 @@ static void link_read(mx_engine *e, float *dst, int frames) {
     }
     for (int i = 0; i < frames; i++) {
         const float *f = l->audio[(e->link_rd + i) & (JL_FRAMES - 1)];
-        for (int c = 0; c < JL_CHANNELS; c++) {
-            float jack = c == JL_DRUMS ? dst[i * MX_CHANNELS + c] : 0;
-            dst[i * MX_CHANNELS + c] = jack + (e->link_synced ? f[c] : 0);
-        }
+        for (int v = 0; v < MX_VIRTUALS; v++)
+            dst[i * MX_CHANNELS + MX_VIRTUAL + v] = e->link_synced ? f[VIRTUAL_STEM[v]] : 0;
     }
     if (e->link_synced) e->link_rd += frames;
 }
@@ -720,14 +721,37 @@ static jammer_link *link_map(void) {
     return l;
 }
 
+static bool link_open(mx_engine *e) {
+    if (e->link) return true;
+    jammer_link *l = link_map();
+    if (!l) return false;
+    mach_timebase_info_data_t tb;
+    mach_timebase_info(&tb);
+    e->link_timeout = 100000000ull * tb.denom / tb.numer;   // 100 ms
+    // Whatever was asked for before now was asked of another run.
+    e->want_seen = atomic_load(&l->want_seq);
+    e->link = l;
+    return true;
+}
+
+void mx_engine_set_drums_jack(mx_engine *e, int jack) {
+    atomic_store(&e->drums_jack, jack >= 0 && jack < MX_JACKS ? jack : -1);
+}
+
+int mx_engine_exchange_mode(mx_engine *e, int mode, unsigned flags) {
+    if (!link_open(e)) return 0;
+    jammer_link *l = e->link;
+    atomic_store(&l->mode, (uint32_t)mode);
+    atomic_store(&l->board_flags, flags);
+    atomic_store_explicit(&l->mixer_beat, mach_absolute_time(), memory_order_release);
+    uint32_t seq = atomic_load_explicit(&l->want_seq, memory_order_acquire);
+    if (seq == e->want_seen) return 0;
+    e->want_seen = seq;
+    return (int)atomic_load(&l->want_mode);
+}
+
 bool mx_engine_set_jammer_link(mx_engine *e, bool on) {
-    if (on && !e->link) {
-        e->link = link_map();
-        if (!e->link) return false;
-        mach_timebase_info_data_t tb;
-        mach_timebase_info(&tb);
-        e->link_timeout = 100000000ull * tb.denom / tb.numer;   // 100 ms
-    }
+    if (on && !link_open(e)) return false;
     atomic_store_explicit(&e->link_on, on, memory_order_release);
     if (!on) atomic_store(&e->link_alive, false);
     return true;
@@ -897,7 +921,6 @@ static OSStatus io_proc(AudioObjectID dev, const AudioTimeStamp *now,
     int is;
     bool linked = atomic_load_explicit(&e->link_on, memory_order_acquire);
     e->in_host = (in_time->mFlags & kAudioTimeStampHostTimeValid) ? (double)in_time->mHostTime : 0;
-    e->jacks = NULL;
     // Gathered into scratch space every time, since channel 9 isn't the
     // device's: the jacks, then the keyboard.
     for (int c = 0; c < MX_JACKS; c++) {
@@ -910,10 +933,16 @@ static OSStatus io_proc(AudioObjectID dev, const AudioTimeStamp *now,
     ip = e->in_scratch;
     is = MX_CHANNELS;
     if (linked) {
-        for (int i = 0; i < frames; i++)
-            for (int j = 0; j < 2; j++) e->jack_scratch[i * 2 + j] = e->in_scratch[i * MX_CHANNELS + j];
-        e->jacks = e->jack_scratch;
         link_read(e, e->in_scratch, frames);
+        int drums = atomic_load_explicit(&e->drums_jack, memory_order_relaxed);
+        if (drums >= 0)
+            for (int i = 0; i < frames; i++) {
+                float *f = &e->in_scratch[i * MX_CHANNELS];
+                f[MX_VIRTUAL + VIRTUAL_PERCUSSION] += f[drums];
+            }
+    } else {
+        for (int i = 0; i < frames; i++)
+            memset(&e->in_scratch[i * MX_CHANNELS + MX_VIRTUAL], 0, sizeof(float) * MX_VIRTUALS);
     }
 
     if (out->mNumberBuffers == 1 && out->mBuffers[0].mNumberChannels >= MX_OUTPUTS) {
@@ -986,6 +1015,10 @@ static void device_strings(AudioObjectID dev, char *name, size_t nn, char *uid, 
     cfstr(s, uid, un);
 }
 
+static bool is_m4(const char *name) {
+    return strcmp(name, "M4") == 0 || strstr(name, "MOTU M4") != NULL;
+}
+
 int mx_list_devices(mx_device_info *out, int max) {
     AudioObjectPropertyAddress a = {kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal,
                                     kAudioObjectPropertyElementMain};
@@ -998,9 +1031,11 @@ int mx_list_devices(mx_device_info *out, int max) {
     for (int i = 0; i < n && found < max; i++) {
         int ins = channel_count(ids[i], kAudioObjectPropertyScopeInput);
         int outs = channel_count(ids[i], kAudioObjectPropertyScopeOutput);
-        if (ins < MX_JACKS || outs < MX_OUTPUTS) continue;
-        mx_device_info *d = &out[found++];
+        if (ins < 4 || outs < 4) continue;
+        mx_device_info *d = &out[found];
         device_strings(ids[i], d->name, sizeof d->name, d->uid, sizeof d->uid);
+        if ((ins < MX_JACKS || outs < MX_OUTPUTS) && !is_m4(d->name)) continue;
+        found++;
         d->inputs = ins;
         d->outputs = outs;
     }
@@ -1012,11 +1047,16 @@ static AudioObjectID find_device(const char *uid) {
     mx_device_info list[32];
     int n = mx_list_devices(list, 32);
     const char *want = NULL;
+    // Only ever the M4: what's routed to its jacks mustn't come out of others.
+    bool m4 = uid && strcmp(uid, MX_UID_M4) == 0;
+    for (int i = 0; i < n && m4 && !want; i++)
+        if (is_m4(list[i].name)) want = list[i].uid;
     for (int i = 0; i < n && !want; i++)
         if (uid && uid[0] && strcmp(list[i].uid, uid) == 0) want = list[i].uid;
     for (int i = 0; i < n && !want; i++)
         if ((!uid || !uid[0]) && strstr(list[i].name, "1818")) want = list[i].uid;
-    if (!want && (!uid || !uid[0]) && n > 0) want = list[0].uid;
+    for (int i = 0; i < n && !want; i++)
+        if ((!uid || !uid[0]) && !is_m4(list[i].name)) want = list[i].uid;
     if (!want) return kAudioObjectUnknown;
 
     CFStringRef s = CFStringCreateWithCString(NULL, want, kCFStringEncodingUTF8);
@@ -1050,8 +1090,10 @@ int mx_engine_start(mx_engine *e, const char *uid, double rate, uint32_t buf) {
     if (e->running) return MX_ERR_ALREADY;
     AudioObjectID dev = find_device(uid);
     if (dev == kAudioObjectUnknown) return MX_ERR_NO_DEVICE;
-    if (channel_count(dev, kAudioObjectPropertyScopeInput) < MX_JACKS ||
-        channel_count(dev, kAudioObjectPropertyScopeOutput) < MX_OUTPUTS)
+    // find_device only gives 8x8s and the M4; a jack or out it doesn't have
+    // is silence, or goes nowhere.
+    if (channel_count(dev, kAudioObjectPropertyScopeInput) < 4 ||
+        channel_count(dev, kAudioObjectPropertyScopeOutput) < 4)
         return MX_ERR_TOO_FEW_CHANNELS;
 
     AudioObjectPropertyAddress ra = {kAudioDevicePropertyNominalSampleRate,
@@ -1261,14 +1303,12 @@ static void *rec_main(void *arg) {
     return NULL;
 }
 
-int mx_engine_record_start(mx_engine *e, const char *dir, bool jacks, bool keyboard) {
+int mx_engine_record_start(mx_engine *e, const char *dir, uint32_t channels) {
     if (e->rec_thread_live) return MX_ERR_ALREADY;
-    // The ring holds every input and both jacks; these are the ones kept.
+    // The ring holds every input; these are the ones kept.
     e->rec_tracks = 0;
-    for (int c = 0; c < MX_JACKS; c++) e->rec_cols[e->rec_tracks++] = c;
-    if (keyboard) e->rec_cols[e->rec_tracks++] = MX_KEYBOARD;
-    if (jacks)
-        for (int j = 0; j < 2; j++) e->rec_cols[e->rec_tracks++] = MX_CHANNELS + j;
+    for (int c = 0; c < MX_CHANNELS; c++)
+        if (channels & (1u << c)) e->rec_cols[e->rec_tracks++] = c;
     double fs = e->fs;
     AudioStreamBasicDescription file = {
         .mSampleRate = fs, .mFormatID = kAudioFormatLinearPCM,
@@ -1283,9 +1323,7 @@ int mx_engine_record_start(mx_engine *e, const char *dir, bool jacks, bool keybo
 
     for (int c = 0; c < e->rec_tracks; c++) {
         char path[1024];
-        int col = e->rec_cols[c];
-        if (col < MX_CHANNELS) snprintf(path, sizeof path, "%s/in%d.wav", dir, col + 1);
-        else snprintf(path, sizeof path, "%s/jack%d.wav", dir, col - MX_CHANNELS + 1);
+        snprintf(path, sizeof path, "%s/in%d.wav", dir, e->rec_cols[c] + 1);
         CFURLRef url = CFURLCreateFromFileSystemRepresentation(
             NULL, (const UInt8 *)path, (CFIndex)strlen(path), false);
         OSStatus err = ExtAudioFileCreateWithURL(url, kAudioFileWAVEType, &file, NULL,

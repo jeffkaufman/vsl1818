@@ -103,7 +103,8 @@ def protocol_tests(code):
     viewer = Phone(role="viewer")
     s = viewer.state
     check("viewer gets state", s is not None and s["t"] == "state")
-    check("8 inputs, 8 mixes", len(s["inputs"]) == 8 and len(s["mixes"]) == 8)
+    check("14 inputs, some shown, 8 mixes", len(s["inputs"]) == 14 and len(s["mixes"]) == 8
+          and s["shown"] and all(0 <= c < 14 for c in s["shown"]))
     check("viewer sees no processing", not s["board"] and "fx" not in s["inputs"][0])
     check("taper starts with off point", s["taper"][0][1] == -20)
     viewer.pump(0.5)
@@ -211,6 +212,7 @@ def ui_tests(code, shots):
 
             viewer = Phone(role="viewer")
             uses = [m["use"] for m in viewer.state["mixes"]]
+            inputs = len(viewer.state["shown"])
             viewer.close()
             shown = [m for m, u in enumerate(uses) if u != "none"]
             page.goto(HTTP + "/")
@@ -222,8 +224,8 @@ def ui_tests(code, shots):
             page.goto(HTTP + "/#aux/3")
             page.wait_for_selector(".row .fader")
             page.wait_for_timeout(400)
-            check(f"{name}: aux page has 8 inputs + master",
-                  page.locator(".list .row").count() == 8 and page.locator(".master").count() == 1)
+            check(f"{name}: aux page has {inputs} inputs + master",
+                  page.locator(".list .row").count() == inputs and page.locator(".master").count() == 1)
             fits = page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             check(f"{name}: no sideways scrolling", fits)
             shot("aux")
@@ -269,12 +271,12 @@ def ui_tests(code, shots):
             page.wait_for_selector(".chips .chip")
             page.wait_for_timeout(300)
             check(f"{name}: board shows {len(shown)} outputs", page.locator(".chip").count() == len(shown))
-            check(f"{name}: board rows have mute buttons", page.locator(".list .mutebtn").count() == 8)
+            check(f"{name}: board rows have mute buttons", page.locator(".list .mutebtn").count() == inputs)
             shot("board")
             # Main is stereo while outs 1+2 are linked (the default): each row gets a pan.
             spy = Phone(role="board", code=code)
             if spy.state["mixes"][0]["stereo"]:
-                check(f"{name}: stereo main has a pan per input", page.locator(".list .panrow").count() == 8)
+                check(f"{name}: stereo main has a pan per input", page.locator(".list .panrow").count() == inputs)
                 fits = page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
                 check(f"{name}: pans fit without sideways scrolling", fits)
                 box = page.locator(".list .pan").first.bounding_box()

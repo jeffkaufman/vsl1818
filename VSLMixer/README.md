@@ -6,7 +6,8 @@ USB keyboard's audio is plugged in, each with high-pass, 3-band EQ and a
 compressor, mixed to Main (outs 1+2) and six mono auxes (outs 3–8), plus raw
 multitrack recording.  Any pair of outs (1+2, 3+4, 5+6, 7+8) can be one stereo
 mix with a pan per input, for in-ear monitors, or two mono ones.  Every output
-ends in a limiter.
+ends in a limiter.  It also runs on a MOTU M4, as a backup, with four ins and
+outs.
 
 This is the 2026 iteration of this repository.  The 2012 web remote for
 PreSonus's VSL app (`vsl1818.py`, at the top level) was its obsolete starting
@@ -128,14 +129,13 @@ touches the Swift runtime.
 - The UI hands over channel settings through a per-channel seqlock; gains,
   mutes and masters are atomics, smoothed over ~5 ms on the IO thread.
 - Recording copies raw inputs into a lock-free ring buffer (~5 s); a writer
-  thread drains it to eight mono 24-bit WAVs via ExtAudioFile, plus one
-  for Keys while it's there and two more with Jammer linked (see
-  below).
+  thread drains it to a mono 24-bit WAV for each strip via ExtAudioFile, plus
+  one for each jack only Jammer listens to (see below).
 - The IO thread keeps the last 4096 samples of every input and every mix
   sum (before processing) for the EQ editor's spectrum; `Spectrum.swift`
   FFTs it with Accelerate at 30 Hz, only while an EQ editor is open.  The
   after-EQ spectrum is the before spectrum plus the EQ curve.
-- The Feedback screen (`FeedbackView.swift`) shows all eight inputs'
+- The Feedback screen (`FeedbackView.swift`) shows every input's
   spectra at once, before EQ, from the same capture, while it's open.
   Hovering one puts a cursor at that frequency on all of them and outlines
   the loudest input there; clicking opens its EQ.  `Spectrum.steadyHz`
@@ -260,39 +260,89 @@ and pan as the rest.  Its first two channels are mixed to mono.
   that's going.
 - Unplugged, the strip goes away and its settings are kept.
 - Setup's **Keyboard** toggle turns it off (`Session.keysOff`): with Jammer
-  playing the piano's sound itself on input 5, a second piano strip is only
+  playing the piano's sound itself, a second piano strip is only
   confusing.
 - Recordings get a Keys track, "09 Keys.wav", while it's there.
 - Sessions and scenes from before it get a ninth channel, pulled down
   everywhere.
 
-### Jammer on inputs 1 to 5
+### Jammer's channels
 
 Jammer (`~/code/jammer`) is the owner's live rig: a synth played from MIDI
-pedals, a breath controller, a whistle microphone and a mandolin.  On the
-Scarlett it reads inputs 1 and 2 and plays out of outputs 1 and 2.  With the
-AudioBox, **Inputs 1–5 from Jammer** in Setup splices it in: Jammer still
-reads the box's real inputs 1 and 2 itself (any number of apps can read one
-device's inputs), and its five stems -- bass, synths, mandolin, drums and
-keys, each mono -- come into the mixer as inputs 1 to 5 in place of those
-jacks, with the usual EQ, compressor and sends: one output each for a sound
-person, and as much of each as a monitor mix wants.  Meters, spectra and
-recordings all see Jammer there.  Turning it on renames inputs 1 to 5 to
-"Bass", "Synths", "Mandolin", "Drums" and "Piano" if they still have their
-default names.
+pedals, a breath controller, a whistle microphone and a mandolin.  With
+**Channels from Jammer** on in Setup, which loading a mode (below) does, it's
+spliced in: Jammer reads the interface's real inputs itself (any number of
+apps can read one device's inputs), and its five stems come into the mixer on
+channels 10 to 14 (`Virtual`, `MX_VIRTUAL`): Keyboard, Percussion, Mandolin,
+Bass and Synths, each mono.  They aren't jacks, and are labelled "Jammer"
+rather than with a number, but are otherwise like any input: EQ, compressor,
+sends, meters, spectra and recording.
 
-Jack 4 is the exception: it's added to the drums rather than replaced by
-them.  It's where an electronic kit's own sound comes in, so input 4 is all
-the drums there are, on one fader, and the kit plays on if Jammer stops.
-Jacks 3 and 5 go unheard.
+The jacks that only feed Jammer -- its microphone, the mandolin, the drum
+kit -- have no strips, since what they turn into does.  The kit's is added to
+Percussion (`mx_engine_set_drums_jack`), so that's all the drums there are, on
+one fader, and the kit plays on if Jammer stops.  The other jacks are
+ordinary inputs.
 
-Recording while it's on also keeps what Jammer was fed, so a take could be
-run through Jammer again later:
+Saves and scenes from when Jammer replaced inputs 1 to 5 load with what was
+set on those moved to its channels (`Session.addVirtuals`).
 
-- The jacks themselves, as "09 In 1 (jack).wav" and "10 In 2 (jack).wav"
-  (10 and 11 when Keys is 09), alongside the stems' tracks, "01 Bass" to
-  "05 Piano".  The IO proc copies them
-  aside before the ring replaces them (`mx_engine_record_start`'s `jacks`).
+### Modes
+
+`RigMode.swift` has the setups the rig plays gigs in: the interface, what
+each jack is for, and a board to start from.
+
+| | A | B | C | D | E |
+|---|---|---|---|---|---|
+| Interface | 1818 | 1818 | M4 | M4 | M4 |
+| In 1 | Jammer's mic | Jammer's mic | Jammer's mic | Jammer's mic | Jammer's mic |
+| In 2 | mandolin | mandolin | caller | mandolin | mandolin |
+| In 3 | fiddle | fiddle | mandolin | drum kit | drum kit |
+| In 4 | drum kit | drum kit | fiddle | spare | spare |
+| In 5–7 | spare | spare | | | |
+| In 8 | caller | spare | | | |
+| Out 1 | Main L | spare | Main L | keyboard | percussion |
+| Out 2 | Main R | keyboard | Main R | percussion | mandolin |
+| Out 3 | spare | percussion | Jeff | mandolin | bass |
+| Out 4 | spare | mandolin | Cecilia | bass + synths | synths |
+| Out 5 | spare | bass | | | |
+| Out 6 | spare | synths | | | |
+| Out 7 | Jeff | Jeff | | | |
+| Out 8 | Cecilia | Cecilia | | | |
+
+A is for running the whole show, and B for running our monitors while the
+venue runs mains, with the fiddle split before it gets here.  C is A on the
+M4, for when something has died: its only two preamps go to the microphones,
+so the mandolin is on a line input, with EQ to put back the treble that costs
+(measured on the 1818's, not the M4's), and Jammer plays all the drums.  In D and E the venue runs everything; in E the
+keyboard plays its own sound, straight to the venue, and there's no Keyboard
+channel.
+
+Outs to the venue have one thing each at 0 dB.  Mains and monitors start as
+a rough mix, everything at −10 dB, with their masters all the way down.  The
+caller isn't in the monitors, nor the bass and synths in Cecilia's.
+
+Spare jacks have no strips and aren't heard, until they're turned on under
+Spare inputs in Setup.  Loading a mode turns them off again.
+
+They're picked in Jammer's Rig menu.  Jammer asks over the shared memory, and
+the mixer loads the mode, replacing the board, and keeps the old one as
+"Previous".  Jammer knows from `Session.boardTouched` whether the board is
+anything more than blank or a mode as it loads, and asks first if it is.  The
+mixer says twice a second which mode it's in, and Jammer follows, so scenes,
+which remember their mode, bring Jammer along.  Jammer's half of the table,
+which jacks it listens to, is in its `rigmode.h`.
+
+The interface is stored as `@M4` rather than by its ID, and only ever matches
+an M4: one mode's routing shouldn't come out of another's jacks.
+
+### Recording Jammer, and the link
+
+Recording with Jammer linked also keeps what Jammer was fed, so a take could
+be run through Jammer again later:
+
+- The jacks only it listens to, as "In 1 (jack).wav" and so on, numbered
+  after the strips' tracks.
 - "Jammer MIDI.mid", what was played on every MIDI device
   (`MidiRecorder.swift`): CoreMIDI lets any number of apps read a device, so
   this listens to Jammer's pedals, breath controller and piano directly
@@ -317,10 +367,10 @@ run through Jammer again later:
   they're in its audio.
 - Tested with the box and a virtual MIDI source: events land within a
   fraction of a millisecond of where the host clock puts them, and the jack
-  tracks hold the jacks while in1/in2 hold Jammer.
+  tracks hold the jacks while the stems' hold Jammer.
 
-- Jammer does this whenever its audio output is the AudioBox.  It opens the
-  box for output, which keeps it on the box's clock, writes silence to the
+- Jammer does this whenever its audio output is the AudioBox or the M4.  It
+  opens the box for output, which keeps it on the box's clock, writes silence to the
   jacks, and writes its audio to a ring in shared memory
   (`Engine/jammer_link.h`, mirrored by jammer's `vsllink.h`).
 - The IO proc reads the ring by Jammer's block size plus two of its own
@@ -330,12 +380,13 @@ run through Jammer again later:
   Jammer's block shrinks: on the laptop's own output while the box is
   unplugged it writes 512 frames at a time, and back on the box 64.  The
   mandolin goes through Jammer, so a lag left over from the big blocks is
-  heard as the mandolin running late.  With no write for 100 ms, Jammer counts as gone: inputs 1–5 go
-  silent, but for jack 4, and the status pill says "Waiting for Jammer".
+  heard as the mandolin running late.  With no write for 100 ms, Jammer counts
+  as gone: its channels go silent, but for the drum kit, and the status pill
+  says "Waiting for Jammer".
 - The sandbox only allows POSIX shared memory named under an application
   group, so `project.yml` has `C58DMTY76R.jefftk.audio` and the segment is
-  `C58DMTY76R.jefftk.audio/link2` (shm names max out at 31 characters;
-  the 2 is for the five-stem layout, since a segment is sized only once).
+  `C58DMTY76R.jefftk.audio/link3` (shm names max out at 31 characters;
+  the 3 is for the layout, since a segment is sized only once).
   Tested with the real box: a stand-in producer's −6 and −20 dBFS tones read
   exactly that on inputs 1 and 2, and Jammer writes 64-frame blocks at the
   box's 48 kHz.
@@ -365,7 +416,7 @@ and Music-folder access, ready for the Mac App Store.  Before submitting:
 ## Tests
 
 ```
-Tests/run_tests.sh              # offline: filter curves, routing, EQ, compressor, mute
+Tests/run_tests.sh              # offline: the engine, and the modes' boards
 Tests/run_tests.sh --hardware   # also through the real box
 ```
 

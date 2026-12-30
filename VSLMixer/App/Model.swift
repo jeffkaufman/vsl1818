@@ -1,9 +1,11 @@
 import Foundation
 
 let channelCount = Int(MX_CHANNELS)
-/// The interface's own inputs; channel 9, after them, is the keyboard.
+/// The interface's own inputs; channel 9, after them, is the keyboard, and
+/// then come Jammer's (`Virtual`).
 let jackCount = Int(MX_JACKS)
 let keyboardChannel = Int(MX_KEYBOARD)
+let firstVirtual = Int(MX_VIRTUAL)
 /// What channel 9 listens for: the input device whose name has this in it.
 let keyboardDeviceName = "Digital Piano"
 let mixCount = Int(MX_MIXES)
@@ -319,14 +321,14 @@ enum Strip: Hashable {
     case output(Int)
 
     /// The next input or output, wrapping around, for Tab between names.
-    /// `inputs` is how many are showing.
-    func neighbor(backward: Bool, in session: Session, inputs: Int) -> Strip {
+    /// `inputs` are those showing, in order.
+    func neighbor(backward: Bool, in session: Session, inputs: [Int]) -> Strip {
         switch self {
-        case .input(var c):
+        case .input(let c):
             // Past the names that can't be changed.
-            repeat { c = (c + (backward ? inputs - 1 : 1)) % inputs }
-            while session.nameLocked(.input(c))
-            return .input(c)
+            let named = inputs.filter { $0 == c || !session.nameLocked(.input($0)) }
+            guard let i = named.firstIndex(of: c) else { return self }
+            return .input(named[(i + (backward ? named.count - 1 : 1)) % named.count])
         case .output(let m):
             let shown = session.shownMixes, i = shown.firstIndex(of: m) ?? 0
             return .output(shown[(i + (backward ? shown.count - 1 : 1)) % shown.count])
@@ -345,7 +347,7 @@ enum Strip: Hashable {
 struct Session: Codable, Equatable {
     var channels: [ChannelSettings]
     var mixes: [Mix]
-    var deviceUID: String = ""     // empty: pick the AudioBox automatically
+    var deviceUID: String = ""     // empty: pick the AudioBox automatically; MX_UID_M4: the M4
     var sampleRate = 48000.0
     var bufferFrames = 32
     var faderTaper: Int? = FaderScale.currentTaper   // missing in older saves
@@ -359,15 +361,16 @@ struct Session: Codable, Equatable {
     var wifiName: String?          // only used to draw a join-Wi-Fi QR code
     var wifiPassword: String?
 
-    /// Inputs 1 to 5 are Jammer's stems rather than the jacks
-    /// (Engine/jammer_link.h).  nil counts as off.
+    /// Jammer plays into the virtual channels (Engine/jammer_link.h).  nil
+    /// counts as off.
     var jammerLink: Bool?
 
-    /// While linked, inputs 1 to 5 are always named for Jammer's stems and
-    /// can't be renamed, so nothing -- a scene, an old save -- can leave
-    /// them saying "Input 1" while Jammer plays into them.  "Piano" rather
-    /// than Jammer's own "keys": channel 9 is already "Keys".
-    static let jammerNames = ["Bass", "Synths", "Mandolin", "Drums", "Piano"]
+    /// The `RigMode` last loaded.  nil: none yet, or 0 from a scene saved
+    /// before there was one.
+    var rigMode: Int?
+    /// Which of the mode's spare jacks have been turned on.  nil: none.
+    var sparesOn: [Int]?
+    var mode: RigMode? { rigMode.flatMap(RigMode.init(rawValue:)) }
 
     /// Channel 9, the keyboard's USB audio, isn't wanted: with Jammer playing
     /// the piano as one of its stems, a second "Keys" is only confusing.
@@ -381,25 +384,67 @@ struct Session: Codable, Equatable {
     func nameLock(_ s: Strip) -> String? {
         guard case .input(let c) = s else { return nil }
         if c == keyboardChannel { return "Always the keyboard's USB audio" }
-        if jammerLink == true && c < Self.jammerNames.count {
-            return "Named for Jammer while inputs 1–5 are from Jammer"
-        }
+        if Virtual(channel: c) != nil { return "Always what Jammer plays" }
         return nil
     }
 
     func nameLocked(_ s: Strip) -> Bool { nameLock(s) != nil }
 
-    /// The names that can't be changed, put back: "Keys" on channel 9, and
-    /// the Jammer names on inputs 1 to 5 while linked.  `unlinking`, as the
-    /// link is turned off, puts those back to the defaults if they still
-    /// have them -- and only then: "Drums" is as likely to be the name
-    /// someone gave a jack.
-    mutating func fixLockedNames(unlinking: Bool = false) {
+    /// The names that can't be changed, put back.
+    mutating func fixLockedNames() {
         channels[keyboardChannel].name = Self.keysName
-        for (c, name) in Self.jammerNames.enumerated() {
-            if jammerLink == true { channels[c].name = name }
-            else if unlinking && channels[c].name == name { channels[c].name = "Input \(c + 1)" }
+        for v in Virtual.allCases { channels[v.channel].name = v.name }
+    }
+
+    /// How many ins and outs the interface has.
+    var jacksThere: Int { deviceUID == MX_UID_M4 ? 4 : jackCount }
+
+    /// The jack added to Percussion: the electronic kit's own sound.  Before
+    /// any mode is loaded, the AudioBox's, wired as in A.
+    var drumsJack: Int? { jammerLink == true ? (mode ?? .a).drumsJack : nil }
+
+    /// Jacks only Jammer listens to, so without strips of their own.
+    var jammerJacks: [Int] { jammerLink == true ? (mode ?? .a).jammerJacks : [] }
+
+    /// The mode's spare jacks that are off: no strip, and not heard, whatever
+    /// their faders were left at.
+    var sparesOff: [Int] {
+        guard jammerLink == true, let mode else { return [] }
+        return mode.spares.filter { sparesOn?.contains($0) != true }
+    }
+
+    /// The inputs with strips, in the order they're shown.  `keyboard`:
+    /// channel 9's is plugged in.
+    func shownInputs(keyboard: Bool) -> [Int] {
+        let linked = jammerLink == true
+        let off = sparesOff
+        return (linked ? (mode ?? .a).inputs.filter { ($0 >= firstVirtual || $0 < jacksThere) && !off.contains($0) }
+                       : Array(0..<jacksThere))
+            + (keyboard ? [keyboardChannel] : [])
+    }
+
+    /// Someone's work, rather than a blank board or a mode just as it loads:
+    /// worth asking about before it's replaced.
+    var boardTouched: Bool {
+        func same(_ c: [ChannelSettings], _ m: [Mix], _ l: [Bool]?) -> Bool {
+            channels == c && mixes == m && linkedPairs == l
         }
+        if same(Self.initial.channels, Self.initial.mixes, Self.initial.linkedPairs) { return false }
+        guard let b = mode?.board else { return true }
+        return !same(b.channels, b.mixes, b.linkedPairs)
+    }
+
+    /// Sets everything up for a mode, replacing the board.
+    mutating func load(_ mode: RigMode) {
+        let b = mode.board
+        channels = b.channels
+        mixes = b.mixes
+        linkedPairs = b.linkedPairs
+        rigMode = mode.rawValue
+        sparesOn = nil
+        deviceUID = mode.isM4 ? MX_UID_M4 : ""
+        jammerLink = true
+        keysOff = true   // the piano's Jammer's, or the venue's
     }
 
     /// Which pairs of outs (1+2, 3+4, 5+6, 7+8) play one stereo mix rather
@@ -410,7 +455,38 @@ struct Session: Codable, Equatable {
     var splitMain: Bool?
 
     static func defaultName(ofChannel c: Int) -> String {
-        c == keyboardChannel ? keysName : "Input \(c + 1)"
+        c == keyboardChannel ? keysName : Virtual(channel: c)?.name ?? "Input \(c + 1)"
+    }
+
+    /// Saves and scenes from before Jammer had channels of its own have nine:
+    /// add them, pulled down everywhere.  With Jammer linked, its stems were
+    /// inputs 1 to 5 instead -- bass, synths, mandolin, drums, piano -- so
+    /// everything set there moves over.
+    static func addVirtuals(channels: inout [ChannelSettings], mixes: inout [Mix], linked: Bool) {
+        guard channels.count == firstVirtual else { return }
+        let from = [4, 3, 2, 0, 1]   // the input each virtual channel was
+        for v in Virtual.allCases {
+            let old = from[v.rawValue]
+            var c = linked ? channels[old] : ChannelSettings(name: v.name)
+            c.name = v.name
+            channels.append(c)
+            for m in mixes.indices where mixes[m].sends.count == v.channel {
+                mixes[m].sends.append(linked ? mixes[m].sends[old] : 0)
+                mixes[m].pans.append(linked ? mixes[m].pans[old] : 0)
+                if linked {
+                    mixes[m].sends[old] = 0
+                    mixes[m].pans[old] = 0
+                }
+            }
+        }
+        if linked { for old in from { channels[old] = ChannelSettings(name: defaultName(ofChannel: old)) } }
+    }
+
+    /// Whether channels saved before that had Jammer on inputs 1 to 5: they
+    /// could only have these names then.
+    static func hadJammer(_ channels: [ChannelSettings]) -> Bool {
+        channels.count <= firstVirtual
+            && channels.prefix(5).map(\.name) == ["Bass", "Synths", "Mandolin", "Drums", "Piano"]
     }
 
     /// Saves and scenes from before channel 9 have eight channels: add the
@@ -510,7 +586,7 @@ struct Session: Codable, Equatable {
     func isStereo(_ m: Int) -> Bool { m % 2 == 0 && isLinked(pair: m / 2) }
 
     /// The mixes in use, in order.
-    var shownMixes: [Int] { (0..<mixCount).filter { $0 % 2 == 0 || !isLinked(pair: $0 / 2) } }
+    var shownMixes: [Int] { (0..<jacksThere).filter { $0 % 2 == 0 || !isLinked(pair: $0 / 2) } }
 
     /// A mix a musician can take over from a phone: anything shown but Main.
     func isAux(_ m: Int) -> Bool { shownMixes.contains(m) && (m > 0 || !isLinked(pair: 0)) }
@@ -524,7 +600,7 @@ struct Session: Codable, Equatable {
     /// Channel 9 isn't a jack: it comes over the keyboard's USB.
     func jacks(of s: Strip) -> String {
         switch s {
-        case .input(let c): c == keyboardChannel ? "USB" : "In \(c + 1)"
+        case .input(let c): c == keyboardChannel ? "USB" : c >= firstVirtual ? "Jammer" : "In \(c + 1)"
         case .output(let m): jacks(ofMix: m)
         }
     }
@@ -551,4 +627,12 @@ struct MixerScene: Codable {
     var linkedPairs: [Bool]?
     var faderTaper: Int? = FaderScale.currentTaper
     var auxNames: Int? = Mix.currentAuxNames
+    /// What the jacks were for: a `RigMode`, or 0 for none.  Loading the
+    /// scene goes back to it, interface and all.  nil in scenes from before
+    /// modes, which leave it as it is.
+    var rigMode: Int?
+    var sparesOn: [Int]?
+    /// With rigMode 0, which has no answer of its own.
+    var jammerLink: Bool?
+    var keysOff: Bool?
 }

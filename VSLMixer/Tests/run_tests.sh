@@ -11,6 +11,11 @@ libs="-framework CoreAudio -framework AudioToolbox -framework CoreFoundation"
 clang $flags dsp_test.c ../Engine/engine.c $libs -o "$out/dsp_test"
 "$out/dsp_test"
 
+clang -std=c11 -O2 -c ../Engine/engine.c -o "$out/engine.o"
+swiftc -parse-as-library -import-objc-header ../Engine/engine.h model_test.swift \
+    ../App/Model.swift ../App/RigMode.swift "$out/engine.o" $libs -o "$out/model_test"
+"$out/model_test"
+
 if [ "$1" = "--hardware" ]; then
     clang $flags loopback_test.c ../Engine/engine.c $libs -o "$out/loopback_test"
     "$out/loopback_test"

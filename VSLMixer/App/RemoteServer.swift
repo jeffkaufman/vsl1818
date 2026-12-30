@@ -342,8 +342,9 @@ final class RemoteServer {
         let s = app.session
         let r4 = { (v: Double) in (v * 10000).rounded() / 10000 }
         let hex = { (v: UInt32) in String(format: "#%06X", v) }
-        let inputs: [[String: Any]] = s.channels.prefix(app.shownChannelCount).map { ch in
-            var d: [String: Any] = ["name": ch.name, "muted": ch.muted]
+        let inputs: [[String: Any]] = s.channels.enumerated().map { c, ch in
+            var d: [String: Any] = ["name": ch.name, "muted": ch.muted, "jack": s.jacks(of: .input(c)),
+                                    "num": c < jackCount ? "\(c + 1)" : ""]
             if board {
                 var fx: [String: Double] = [:]
                 for (key, (path, _)) in ChannelSettings.limits { fx[key] = ch[keyPath: path] }
@@ -362,6 +363,7 @@ final class RemoteServer {
             "t": "state",
             "board": board,
             "inputs": inputs,
+            "shown": app.shownInputs,   // the ones with strips, in order
             "mixes": mixes,
             "taper": FaderScale.points.map { [$0.p, $0.db] },
         ]
