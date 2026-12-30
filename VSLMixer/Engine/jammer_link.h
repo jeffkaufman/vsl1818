@@ -52,7 +52,7 @@ typedef struct {
     _Atomic uint64_t write_pos;    // frames written, ever
     _Atomic uint64_t heartbeat;    // mach_absolute_time() of the latest write
     _Atomic uint32_t want_seq;     // Jammer: goes up by one with each request
-    _Atomic uint32_t want_mode;    // Jammer: 1 to 5, A to E
+    _Atomic uint32_t want_mode;    // Jammer: 1 to 6, A to F
     _Atomic uint32_t mode;         // the mixer: the mode it's in, or 0
     _Atomic uint32_t board_flags;  // the mixer: MX_BOARD_*
     _Atomic uint64_t mixer_beat;   // the mixer: mach_absolute_time(), twice a second

@@ -8,29 +8,31 @@ import Foundation
 enum RigMode: Int, CaseIterable {
     case a = 1   // 1818: we run mains and monitors
     case b       // 1818: we run our monitors, the venue runs mains
-    case c       // M4: we run everything, for when something's died
-    case d       // M4: the venue runs everything, the piano is Jammer's
-    case e       // M4: the venue runs everything, the piano is the keyboard's own
+    case c       // 1818: the venue runs everything, and we're there to record
+    case d       // M4: we run everything, for when something's died
+    case e       // M4: the venue runs everything, the piano is Jammer's
+    case f       // M4: the venue runs everything, the piano is the keyboard's own
 
-    var isM4: Bool { self == .c || self == .d || self == .e }
+    var isM4: Bool { self == .d || self == .e || self == .f }
 
     var label: String {
         switch self {
         case .a: "A: 1818, we run everything"
         case .b: "B: 1818, our monitors, venue mains"
-        case .c: "C: M4, we run everything"
-        case .d: "D: M4, venue runs everything, piano from Jammer"
-        case .e: "E: M4, venue runs everything, piano from the keyboard"
+        case .c: "C: 1818, venue runs everything (for recording)"
+        case .d: "D: M4, we run everything"
+        case .e: "E: M4, venue runs everything, piano from Jammer"
+        case .f: "F: M4, venue runs everything, piano from the keyboard"
         }
     }
 
     /// The jack the electronic kit's own sound is on, added to Percussion.
-    /// In C there isn't one free, and Jammer plays all the drums.
+    /// In D there isn't one free, and Jammer plays all the drums.
     var drumsJack: Int? {
         switch self {
-        case .a, .b: 3
-        case .c: nil
-        case .d, .e: 2
+        case .a, .b, .c: 3
+        case .d: nil
+        case .e, .f: 2
         }
     }
 
@@ -38,31 +40,34 @@ enum RigMode: Int, CaseIterable {
     /// the kit.  What they turn into has a strip, so they don't.
     var jammerJacks: [Int] {
         switch self {
-        case .a, .b: [0, 1, 3]
-        case .c: [0, 2]
-        case .d, .e: [0, 1, 2]
+        case .a, .b, .c: [0, 1, 3]
+        case .d: [0, 2]
+        case .e, .f: [0, 1, 2]
         }
     }
 
+    /// In B and C the venue runs mains and the fiddle still comes here, for
+    /// our monitors or to be recorded, so it's split on its way: a Y, one
+    /// side to the venue.
     private var fiddle: Int? {
         switch self {
-        case .a, .b: 2
-        case .c: 3
-        case .d, .e: nil
+        case .a, .b, .c: 2
+        case .d: 3
+        case .e, .f: nil
         }
     }
 
     private var caller: Int? {
         switch self {
         case .a: 7
-        case .c: 1
+        case .d: 1
         default: nil
         }
     }
 
-    /// Jammer's channels in this mode.  In E the keyboard plays its own
+    /// Jammer's channels in this mode.  In F the keyboard plays its own
     /// sound, out of its own jacks.
-    var virtuals: [Int] { Virtual.allCases.filter { self != .e || $0 != .keyboard }.map(\.channel) }
+    var virtuals: [Int] { Virtual.allCases.filter { self != .f || $0 != .keyboard }.map(\.channel) }
 
     /// Jacks with nothing meant for them.  Off, and without strips, until
     /// they're turned on in Setup (`Session.sparesOn`).
@@ -82,12 +87,12 @@ enum RigMode: Int, CaseIterable {
     /// −10 dB, with its master all the way down.  Spare jacks start off
     /// everywhere: there may be nothing on them but an open preamp.
     var board: (channels: [ChannelSettings], mixes: [Mix], linkedPairs: [Bool]) {
-        let ourMains = self == .a || self == .c
+        let ourMains = self == .a || self == .d
         let links = [ourMains, false, false, false]
         var channels = Session.initial.channels
         if let fiddle { channels[fiddle].name = "Fiddle" }
         if let caller { channels[caller].name = "Caller" }
-        if self == .c {
+        if self == .d {
             // The mandolin's pickup is on a line input, which loads it down
             // and dulls it: by up to 17 dB, around 3 to 6 kHz.  This undoes it
             // to about 1 dB rms from 150 Hz to 14 kHz, going by muted
@@ -135,14 +140,22 @@ enum RigMode: Int, CaseIterable {
             feed(6, "Synths", .synths)
             monitors(jeff: 7, cecilia: 8)
         case .c:
+            // B without our monitors: the venue has those too.  The fiddle
+            // goes nowhere from here; it's here to be recorded.
+            feed(2, "Keyboard", .keyboard)
+            feed(3, "Percussion", .percussion)
+            feed(4, "Mandolin", .mandolin)
+            feed(5, "Bass", .bass)
+            feed(6, "Synths", .synths)
+        case .d:
             rough(1, nil)
             monitors(jeff: 3, cecilia: 4)
-        case .d:
+        case .e:
             feed(1, "Keyboard", .keyboard)
             feed(2, "Percussion", .percussion)
             feed(3, "Mandolin", .mandolin)
             feed(4, "Bass + Synths", .bass, .synths)
-        case .e:
+        case .f:
             feed(1, "Percussion", .percussion)
             feed(2, "Mandolin", .mandolin)
             feed(3, "Bass", .bass)
