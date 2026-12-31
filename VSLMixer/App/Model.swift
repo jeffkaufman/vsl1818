@@ -399,11 +399,8 @@ struct Session: Codable, Equatable {
     /// How many ins and outs the interface has.
     var jacksThere: Int { deviceUID == MX_UID_M4 ? 4 : jackCount }
 
-    /// The jack added to Percussion: the electronic kit's own sound.  Before
+    /// Jacks only Jammer listens to, so without strips of their own.  Before
     /// any mode is loaded, the AudioBox's, wired as in A.
-    var drumsJack: Int? { jammerLink == true ? (mode ?? .a).drumsJack : nil }
-
-    /// Jacks only Jammer listens to, so without strips of their own.
     var jammerJacks: [Int] { jammerLink == true ? (mode ?? .a).jammerJacks : [] }
 
     /// The mode's spare jacks that are off: no strip, and not heard, whatever

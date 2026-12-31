@@ -9,10 +9,6 @@
 // compression and sends as anything plugged in.  Jammer reads the box's real
 // inputs itself.
 //
-// An electronic kit's own sound comes in on a jack, and is added to the
-// drums' channel (mx_engine_set_drums_jack), so that's all the drums there
-// are, on one fader, and the kit plays on if Jammer stops.
-//
 // Which jack is what, and what goes where, is a mode (Model.swift's RigMode).
 // They're chosen in Jammer's menu: it asks for one by putting its number in
 // want_mode and then adding one to want_seq.  The mixer loads it, and says

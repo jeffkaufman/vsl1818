@@ -139,7 +139,7 @@ extension StatusPill {
         return "Audio running at \(rate) with a \(s.bufferFrames)-sample buffer; about "
             + String(format: "%.1f", s.latencyMs) + " ms from analog input to analog output"
             + (s.jammerLinked ? (s.jammerAlive ? ". Jammer is playing into its channels."
-                                 : ". Jammer's channels are silent, but for any drum kit's own sound, until it plays into them.") : "")
+                                 : ". Jammer's channels are silent until it plays into them.") : "")
             + (app.session.mode.map { ". Set up for \($0.label)" } ?? "")
     }
 }

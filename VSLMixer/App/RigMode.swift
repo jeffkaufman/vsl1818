@@ -26,25 +26,10 @@ enum RigMode: Int, CaseIterable {
         }
     }
 
-    /// The jack the electronic kit's own sound is on, added to Percussion.
-    /// In D there isn't one free, and Jammer plays all the drums.
-    var drumsJack: Int? {
-        switch self {
-        case .a, .b, .c: 3
-        case .d: nil
-        case .e, .f: 2
-        }
-    }
-
-    /// The jacks that are only there for Jammer: its mic, the mandolin, and
-    /// the kit.  What they turn into has a strip, so they don't.
-    var jammerJacks: [Int] {
-        switch self {
-        case .a, .b, .c: [0, 1, 3]
-        case .d: [0, 2]
-        case .e, .f: [0, 1, 2]
-        }
-    }
+    /// The jacks that are only there for Jammer: its mic and the mandolin.
+    /// What they turn into has a strip, so they don't.  The drums aren't on
+    /// one: Jammer plays them all, from the pedals' MIDI.
+    var jammerJacks: [Int] { self == .d ? [0, 2] : [0, 1] }
 
     /// Where the venue runs mains the fiddle still comes here, for our
     /// monitors in B and to be recorded in C, E and F, so it's split on its

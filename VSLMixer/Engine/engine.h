@@ -96,10 +96,6 @@ void mx_engine_set_mix_delay(mx_engine *e, int mix, float ms);
 // Everything downstream, recording included, sees Jammer there.  The jacks
 // stay as they are.  False if the shared memory couldn't be opened.
 bool mx_engine_set_jammer_link(mx_engine *e, bool on);
-// The jack (from 0) added to Jammer's percussion, where an electronic drum
-// kit's own sound comes in, or -1 for none.  It plays whether or not Jammer
-// does.
-void mx_engine_set_drums_jack(mx_engine *e, int jack);
 
 // What the board is, for Jammer to show and to ask about before replacing it.
 #define MX_BOARD_TOUCHED 1     // it's neither blank nor a mode as loaded

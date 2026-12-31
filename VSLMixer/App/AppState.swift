@@ -464,7 +464,6 @@ final class AppState {
         if session.jammerLink == true && midiRecorder == nil { midiRecorder = MidiRecorder() }
         let linkFailed = !mx_engine_set_jammer_link(engine, session.jammerLink == true)
         if linkFailed != jammerLinkFailed { jammerLinkFailed = linkFailed }
-        mx_engine_set_drums_jack(engine, Int32(session.drumsJack ?? -1))
         for p in 0..<pairCount { mx_engine_set_linked(engine, Int32(p), session.isLinked(pair: p)) }
         let sparesOff = session.sparesOff
         for (c, ch) in session.channels.enumerated() {

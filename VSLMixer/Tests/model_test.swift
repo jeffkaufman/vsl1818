@@ -22,13 +22,12 @@ struct ModelTest {
             + (master.isInfinite ? "down" : "\(Int(master.rounded()))")
     }
 
-    static func mode(_ mode: RigMode, uid: String, inputs: [String], drums: Int?, outs: [String]) {
+    static func mode(_ mode: RigMode, uid: String, inputs: [String], outs: [String]) {
         var s = Session.initial
         s.load(mode)
         let names = s.shownInputs(keyboard: false).map { "\(s.jacks(of: .input($0))) \(s.channels[$0].name)" }
         check("\(mode): interface", s.deviceUID == uid, s.deviceUID)
         check("\(mode): inputs", names == inputs, names)
-        check("\(mode): drums' jack", s.drumsJack == drums, s.drumsJack as Any)
         let got = s.shownMixes.map { plays(s, $0) }
         check("\(mode): outs", got == outs, got)
         let hidden = (0..<channelCount).filter { !s.shownInputs(keyboard: false).contains($0) }
@@ -46,40 +45,40 @@ struct ModelTest {
         let all = "Fiddle -10, Keyboard -10, Percussion -10, Mandolin -10, Bass -10, Synths -10"
         let few = "Fiddle -10, Keyboard -10, Percussion -10, Mandolin -10"
         mode(.a, uid: "", inputs: ["In 3 Fiddle"] + j + ["In 8 Caller"],
-             drums: 3, outs: [
+             outs: [
                 "Out 1+2 Main [\(all), Caller -10] down",
                 "Out 3 Aux 3 [] down", "Out 4 Aux 4 [] down", "Out 5 Aux 5 [] down", "Out 6 Aux 6 [] down",
                 "Out 7 Jeff [\(all)] down",
                 "Out 8 Cecilia [\(few)] down"])
         mode(.b, uid: "", inputs: ["In 3 Fiddle"] + j,
-             drums: 3, outs: [
+             outs: [
                 "Out 1 Aux 1 [] down", "Out 2 Keyboard [Keyboard 0] 0", "Out 3 Percussion [Percussion 0] 0",
                 "Out 4 Mandolin [Mandolin 0] 0", "Out 5 Bass [Bass 0] 0", "Out 6 Synths [Synths 0] 0",
                 "Out 7 Jeff [\(all)] down",
                 "Out 8 Cecilia [\(few)] down"])
         mode(.c, uid: "", inputs: ["In 3 Fiddle"] + j,
-             drums: 3, outs: [
+             outs: [
                 "Out 1 Aux 1 [] down", "Out 2 Keyboard [Keyboard 0] 0", "Out 3 Percussion [Percussion 0] 0",
                 "Out 4 Mandolin [Mandolin 0] 0", "Out 5 Bass [Bass 0] 0", "Out 6 Synths [Synths 0] 0",
                 "Out 7 Aux 7 [] down", "Out 8 Aux 8 [] down"])
-        mode(.d, uid: "@M4", inputs: ["In 4 Fiddle"] + j + ["In 2 Caller"], drums: nil, outs: [
+        mode(.d, uid: "@M4", inputs: ["In 4 Fiddle"] + j + ["In 2 Caller"], outs: [
             "Out 1+2 Main [\(all), Caller -10] down",
             "Out 3 Jeff [\(all)] down", "Out 4 Cecilia [\(few)] down"])
-        mode(.e, uid: "@M4", inputs: ["In 4 Fiddle"] + j, drums: 2, outs: [
+        mode(.e, uid: "@M4", inputs: ["In 4 Fiddle"] + j, outs: [
             "Out 1 Keyboard [Keyboard 0] 0", "Out 2 Percussion [Percussion 0] 0",
             "Out 3 Mandolin [Mandolin 0] 0", "Out 4 Bass + Synths [Bass 0, Synths 0] 0"])
-        mode(.f, uid: "@M4", inputs: ["In 4 Fiddle"] + Array(j.dropFirst()), drums: 2, outs: [
+        mode(.f, uid: "@M4", inputs: ["In 4 Fiddle"] + Array(j.dropFirst()), outs: [
             "Out 1 Percussion [Percussion 0] 0", "Out 2 Mandolin [Mandolin 0] 0",
             "Out 3 Bass [Bass 0] 0", "Out 4 Synths [Synths 0] 0"])
 
         var s = Session.initial
         s.load(.b)
-        check("B's spares are off", s.sparesOff == [4, 5, 6, 7], s.sparesOff)
+        check("B's spares are off", s.sparesOff == [3, 4, 5, 6, 7], s.sparesOff)
         s.sparesOn = [5]
         check("one turned on has a strip", s.shownInputs(keyboard: false) == [2, 9, 10, 11, 12, 13, 5]
-              && s.sparesOff == [4, 6, 7], s.shownInputs(keyboard: false))
+              && s.sparesOff == [3, 4, 6, 7], s.shownInputs(keyboard: false))
         s.load(.b)
-        check("loading a mode turns it off again", s.sparesOff.count == 4)
+        check("loading a mode turns it off again", s.sparesOff.count == 5)
         check("no spares are hidden before there's a mode", Session.initial.sparesOff.isEmpty)
 
         check("a blank board is untouched", !Session.initial.boardTouched)

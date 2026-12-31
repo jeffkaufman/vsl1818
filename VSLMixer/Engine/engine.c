@@ -219,7 +219,6 @@ struct mx_engine {
     // ---- Jammer on the virtual channels (jammer_link.h)
     jammer_link *link;        // mapped once by the UI thread, never unmapped
     _Atomic bool link_on;
-    _Atomic int drums_jack;   // added to the percussion, or -1
     uint32_t want_seen;       // UI thread: the last request answered
     _Atomic int32_t link_lag;  // IO thread: frames between Jammer's writes and our reads
     _Atomic bool link_alive;  // IO thread: Jammer has written recently
@@ -365,7 +364,6 @@ mx_engine *mx_engine_create(void) {
     e->ring = calloc((size_t)RING_FRAMES * REC_TRACKS, sizeof(float));
     if (!e->ring) { free(e); return NULL; }
     for (int c = 0; c < STRIPS; c++) e->pending[c] = default_settings();
-    atomic_store(&e->drums_jack, -1);
     atomic_store(&e->linked[0], true);   // Main on outs 1 and 2
     memset(e->scope, 0, sizeof e->scope);   // touch it now, not on the IO thread
     reset_rt(e, 48000);
@@ -659,7 +657,6 @@ static float *locate(const AudioBufferList *l, int want, int *stride) {
 // The stem each virtual channel is: Jammer sends bass, synths, mandolin,
 // drums and keys.
 static const int VIRTUAL_STEM[MX_VIRTUALS] = {4, 3, 2, 0, 1};
-#define VIRTUAL_PERCUSSION 1
 
 // Jammer's stems into the virtual channels of interleaved `dst`.  Both
 // apps run off the box's clock, so the ring doesn't drift; this stays a
@@ -732,10 +729,6 @@ static bool link_open(mx_engine *e) {
     e->want_seen = atomic_load(&l->want_seq);
     e->link = l;
     return true;
-}
-
-void mx_engine_set_drums_jack(mx_engine *e, int jack) {
-    atomic_store(&e->drums_jack, jack >= 0 && jack < MX_JACKS ? jack : -1);
 }
 
 int mx_engine_exchange_mode(mx_engine *e, int mode, unsigned flags) {
@@ -970,12 +963,6 @@ static OSStatus io_proc(AudioObjectID dev, const AudioTimeStamp *now,
     is = MX_CHANNELS;
     if (linked) {
         link_read(e, e->in_scratch, frames);
-        int drums = atomic_load_explicit(&e->drums_jack, memory_order_relaxed);
-        if (drums >= 0)
-            for (int i = 0; i < frames; i++) {
-                float *f = &e->in_scratch[i * MX_CHANNELS];
-                f[MX_VIRTUAL + VIRTUAL_PERCUSSION] += f[drums];
-            }
     } else {
         for (int i = 0; i < frames; i++)
             memset(&e->in_scratch[i * MX_CHANNELS + MX_VIRTUAL], 0, sizeof(float) * MX_VIRTUALS);
