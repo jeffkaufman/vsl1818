@@ -329,8 +329,7 @@ and the 1818 is there so the set is recorded, fiddle and all.  In B and C the
 fiddle is split before it gets here, a Y with one side to the venue.  D is A
 on the M4, for when something has died: its only two preamps go to the
 microphones, so the mandolin is on a line input, with EQ to put back the
-treble that costs (measured on the 1818's, not the M4's), and Jammer plays
-all the drums.  In E and F the venue runs everything; in F the keyboard plays
+treble that costs (measured on the M4), and Jammer plays all the drums.  In E and F the venue runs everything; in F the keyboard plays
 its own sound, straight to the venue, and there's no Keyboard channel.
 
 Outs to the venue have one thing each at 0 dB.  Mains and monitors start as

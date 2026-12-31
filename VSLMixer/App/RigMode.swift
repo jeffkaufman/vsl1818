@@ -94,16 +94,16 @@ enum RigMode: Int, CaseIterable {
         if let caller { channels[caller].name = "Caller" }
         if self == .d {
             // The mandolin's pickup is on a line input, which loads it down
-            // and dulls it: by up to 17 dB, around 3 to 6 kHz.  This undoes it
+            // and dulls it: by up to 14 dB, around 3 to 5 kHz.  This undoes it
             // to about 1 dB rms from 150 Hz to 14 kHz, going by muted
             // scratches, which have something at every frequency, into the
-            // AudioBox's inputs 2 (instrument) and 5 (line) on 2026-12-30.
-            // Strumming has too little above 8 kHz to fit there.  The M4's
-            // line inputs may load it differently.
+            // M4's inputs 2 (instrument) and 3 (line) on 2026-12-30, two
+            // takes of each.  Strums agree.  The AudioBox's line inputs want
+            // about 6 dB more than this above 10 kHz.
             let m = Virtual.mandolin.channel
-            channels[m].lowDb = -5.7; channels[m].lowHz = 450
-            channels[m].midDb = 11.3; channels[m].midHz = 4300; channels[m].midQ = 0.57
-            channels[m].highDb = 1.2; channels[m].highHz = 2400
+            channels[m].lowDb = -4.1; channels[m].lowHz = 260
+            channels[m].midDb = 14.3; channels[m].midHz = 3700; channels[m].midQ = 0.35
+            channels[m].highDb = -4.9; channels[m].highHz = 8200
         }
         var mixes = (0..<mixCount).map { m in
             Mix(name: Session.defaultName(ofMix: m, linked: m % 2 == 0 && links[m / 2]),
