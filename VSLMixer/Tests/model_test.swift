@@ -65,10 +65,10 @@ struct ModelTest {
         mode(.d, uid: "@M4", inputs: ["In 4 Fiddle"] + j + ["In 2 Caller"], drums: nil, outs: [
             "Out 1+2 Main [\(all), Caller -10] down",
             "Out 3 Jeff [\(all)] down", "Out 4 Cecilia [\(few)] down"])
-        mode(.e, uid: "@M4", inputs: j, drums: 2, outs: [
+        mode(.e, uid: "@M4", inputs: ["In 4 Fiddle"] + j, drums: 2, outs: [
             "Out 1 Keyboard [Keyboard 0] 0", "Out 2 Percussion [Percussion 0] 0",
             "Out 3 Mandolin [Mandolin 0] 0", "Out 4 Bass + Synths [Bass 0, Synths 0] 0"])
-        mode(.f, uid: "@M4", inputs: Array(j.dropFirst()), drums: 2, outs: [
+        mode(.f, uid: "@M4", inputs: ["In 4 Fiddle"] + Array(j.dropFirst()), drums: 2, outs: [
             "Out 1 Percussion [Percussion 0] 0", "Out 2 Mandolin [Mandolin 0] 0",
             "Out 3 Bass [Bass 0] 0", "Out 4 Synths [Synths 0] 0"])
 

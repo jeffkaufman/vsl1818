@@ -46,14 +46,13 @@ enum RigMode: Int, CaseIterable {
         }
     }
 
-    /// In B and C the venue runs mains and the fiddle still comes here, for
-    /// our monitors or to be recorded, so it's split on its way: a Y, one
-    /// side to the venue.
-    private var fiddle: Int? {
+    /// Where the venue runs mains the fiddle still comes here, for our
+    /// monitors in B and to be recorded in C, E and F, so it's split on its
+    /// way: a Y after its pedals, one side to the venue.
+    private var fiddle: Int {
         switch self {
         case .a, .b, .c: 2
-        case .d: 3
-        case .e, .f: nil
+        case .d, .e, .f: 3
         }
     }
 
@@ -79,7 +78,7 @@ enum RigMode: Int, CaseIterable {
     /// what Jammer plays, then the other jacks.
     var inputs: [Int] {
         let jacks = (0..<(isM4 ? 4 : jackCount)).filter { !jammerJacks.contains($0) && $0 != fiddle }
-        return [fiddle].compactMap { $0 } + virtuals + jacks
+        return [fiddle] + virtuals + jacks
     }
 
     /// The board it starts as.  Outs that feed the venue have one thing on
@@ -90,7 +89,7 @@ enum RigMode: Int, CaseIterable {
         let ourMains = self == .a || self == .d
         let links = [ourMains, false, false, false]
         var channels = Session.initial.channels
-        if let fiddle { channels[fiddle].name = "Fiddle" }
+        channels[fiddle].name = "Fiddle"
         if let caller { channels[caller].name = "Caller" }
         if self == .d {
             // The mandolin's pickup is on a line input, which loads it down
@@ -117,7 +116,7 @@ enum RigMode: Int, CaseIterable {
         }
         func rough(_ out: Int, _ name: String?, without: [Int] = []) {
             if let name { mixes[out - 1].name = name }
-            let used = virtuals + [fiddle, caller].compactMap { $0 }
+            let used = virtuals + [fiddle] + [caller].compactMap { $0 }
             for c in used where !without.contains(c) {
                 mixes[out - 1].sends[c] = FaderScale.position(forDb: -10)
             }
@@ -151,6 +150,7 @@ enum RigMode: Int, CaseIterable {
             rough(1, nil)
             monitors(jeff: 3, cecilia: 4)
         case .e:
+            // As in C, the fiddle's only here to be recorded; F's too.
             feed(1, "Keyboard", .keyboard)
             feed(2, "Percussion", .percussion)
             feed(3, "Mandolin", .mandolin)

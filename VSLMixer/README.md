@@ -311,7 +311,7 @@ each jack is for, and a board to start from.
 | In 1 | Jammer's mic | Jammer's mic | Jammer's mic | Jammer's mic | Jammer's mic | Jammer's mic |
 | In 2 | mandolin | mandolin | mandolin | caller | mandolin | mandolin |
 | In 3 | fiddle | fiddle (Y to venue) | fiddle (Y to venue) | mandolin | drum kit | drum kit |
-| In 4 | drum kit | drum kit | drum kit | fiddle | spare | spare |
+| In 4 | drum kit | drum kit | drum kit | fiddle | fiddle (Y to venue) | fiddle (Y to venue) |
 | In 5–7 | spare | spare | spare | | | |
 | In 8 | caller | spare | spare | | | |
 | Out 1 | Main L | spare | spare | Main L | keyboard | percussion |
@@ -324,14 +324,15 @@ each jack is for, and a board to start from.
 | Out 8 | Cecilia | Cecilia | spare | | | |
 
 A is for running the whole show, and B for running our monitors while the venue
-runs mains. C is B without the monitors: the venue runs everything, and the
-1818 is there so the set is recorded, fiddle and all. In B and C the fiddle is
-split before it gets here, a Y with one side to the venue. D is A on the M4,
-for when something has died: its only two preamps go to the microphones, so the
-mandolin is on a line input, with EQ to put back the treble that costs
-(measured on the M4), and Jammer plays all the drums. In E and F the venue runs
-everything; in F the keyboard plays its own sound, straight to the venue, and
-there's no Keyboard channel.
+runs mains.  C is B without the monitors: the venue runs everything, and the
+1818 is there so the set is recorded, fiddle and all.  In B, C, E and F the
+fiddle is split before it gets here, a Y after its pedals with one side to the
+venue.  D is A on the M4, for when something has died: its only two preamps go
+to the microphones, so the mandolin is on a line input, with EQ to put back the
+treble that costs (measured on the M4), and Jammer plays all the drums.  In E
+and F the venue runs everything, and the fiddle is there to be recorded, as in
+C; in F the keyboard plays its own sound, straight to the venue, and there's no
+Keyboard channel.
 
 Outs to the venue have one thing each at 0 dB.  Mains and monitors start as
 a rough mix, everything at −10 dB, with their masters all the way down.  The
