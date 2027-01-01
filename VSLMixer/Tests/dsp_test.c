@@ -3,10 +3,12 @@
 
 #include "../Engine/engine.h"
 
+#include <AudioToolbox/AudioToolbox.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define FS 48000
 #define IN_CH 18
@@ -246,6 +248,79 @@ int main(void) {
     check("a loud spike can't get past it (dBFS)", run_tone(e, 0, 1000, 4.0, 0.5, 4), -6, 0.01);
     check("below the limit, untouched (dBFS)", run_tone(e, 0, 1000, pow(10, -12 / 20.0), 1.0, 4), -12, 0.01);
     check("other outputs aren't limited (dBFS)", run_tone(e, 0, 1000, pow(10, -3 / 20.0), 0.5, 5), -3, 0.05);
+
+    printf("Recording\n");
+    {
+        char dir[] = "/tmp/vslmixer-rec-XXXXXX", path[64];
+        if (!mkdtemp(dir)) return 1;
+        check("starts", mx_engine_record_start(e, dir, 1), 0, 0);
+        run_tone(e, 0, 1000, 2.0, 1.0, 4);
+        mx_engine_record_stop(e);
+        snprintf(path, sizeof path, "%s/in1.wav", dir);
+        AudioFileID f = NULL;
+        CFURLRef url = CFURLCreateFromFileSystemRepresentation(
+            NULL, (const UInt8 *)path, (CFIndex)strlen(path), false);
+        OSStatus err = AudioFileOpenURL(url, kAudioFileReadPermission, 0, &f);
+        CFRelease(url);
+        check("the file opens", err, 0, 0);
+        AudioStreamBasicDescription d = {0};
+        static float x[FS];
+        UInt32 size = sizeof d, bytes = sizeof x;
+        if (!err) {
+            AudioFileGetProperty(f, kAudioFilePropertyDataFormat, &size, &d);
+            AudioFileReadBytes(f, false, 0, &bytes, x);
+            AudioFileClose(f);
+        }
+        check("it's 32-bit float", d.mBitsPerChannel == 32 && (d.mFormatFlags & kAudioFormatFlagIsFloat), 1, 0);
+        float peak = 0;
+        for (UInt32 i = 0; i < bytes / sizeof(float); i++) peak = fmaxf(peak, fabsf(x[i]));
+        check("a peak over full scale is kept whole", peak, 2, 0.001);
+        unlink(path);
+
+        // In parts: each sample is its own number, so any lost, repeated or
+        // out of place shows.
+        enum { PART = 50000, LEN = 64 * 2000 };
+        mx_engine_set_record_part(e, PART);
+        check("starts again", mx_engine_record_start(e, dir, 1 | 1 << 2), 0, 0);
+        static float in[64 * IN_CH], o[64 * OUT_CH];
+        for (int at = 0; at < LEN; at += 64) {
+            for (int i = 0; i < 64; i++) {
+                in[i * IN_CH] = (float)(at + i);
+                in[i * IN_CH + 2] = (float)-(at + i);
+            }
+            mx_engine_process(e, in, IN_CH, o, OUT_CH, 64);
+            if (at % 6400 == 0) usleep(1000);
+        }
+        mx_engine_record_stop(e);
+        mx_stats st;
+        mx_engine_get_stats(e, &st);
+        check("nothing overflowed or failed", st.record_overflows + st.record_failed, 0, 0);
+        for (int ch = 1; ch <= 3; ch += 2) {
+            int at = 0, wrong = 0, parts = 0;
+            for (int part = 1;; part++) {
+                if (part == 1) snprintf(path, sizeof path, "%s/in%d.wav", dir, ch);
+                else snprintf(path, sizeof path, "%s/in%d.part%d.wav", dir, ch, part);
+                url = CFURLCreateFromFileSystemRepresentation(
+                    NULL, (const UInt8 *)path, (CFIndex)strlen(path), false);
+                err = AudioFileOpenURL(url, kAudioFileReadPermission, 0, &f);
+                CFRelease(url);
+                if (err) break;
+                static float y[PART + 1];
+                bytes = sizeof y;
+                AudioFileReadBytes(f, false, 0, &bytes, y);
+                AudioFileClose(f);
+                unlink(path);
+                parts++;
+                for (UInt32 i = 0; i < bytes / sizeof(float); i++, at++)
+                    if (y[i] != (ch == 1 ? at : -at)) wrong++;
+            }
+            check("a long track is in parts", parts, 3, 0);
+            check("joined, it's all there", at, LEN, 0);
+            check("every sample in its place (wrong)", wrong, 0, 0);
+        }
+        mx_engine_set_record_part(e, 0);
+        rmdir(dir);
+    }
     mx_engine_destroy(e);
 
     printf(failures ? "\n%d FAILED\n" : "\nall passed\n", failures);

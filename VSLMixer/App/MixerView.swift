@@ -200,7 +200,7 @@ struct RecordingTimeLeft: View {
             Text(text)
                 .uiFont(12, left < 600 ? .semibold : .regular, mono: true)
                 .foregroundStyle(left < 600 ? Theme.hot : Theme.secondary)
-                .help("Recording time left before the disk fills or a track's WAV file reaches 4 GB")
+                .help("Recording time left before the disk fills")
         }
     }
 }

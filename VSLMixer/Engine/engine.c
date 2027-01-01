@@ -18,6 +18,11 @@
 #define MAX_DEVICE_CHANNELS 64
 #define RING_FRAMES (1 << 18)      // ~5 s at 48 kHz of recording slack
 #define REC_TRACKS MX_CHANNELS
+// A WAV can't pass 4 GB, so a recording goes on to new files before then: at
+// 4e9 bytes, 5.8 hours at 48 kHz.  If they can't be made there's another 25
+// minutes in the old ones, to REC_WAV_FRAMES, to keep trying.
+#define REC_PART_FRAMES 1000000000ull
+#define REC_WAV_FRAMES 1073700000ull
 // Inputs and mixes share the processing code: strip c < MX_CHANNELS is an
 // input, strip MX_CHANNELS + m is mix m.
 #define STRIPS (MX_CHANNELS + MX_MIXES)
@@ -212,6 +217,11 @@ struct mx_engine {
     pthread_t rec_thread;
     bool rec_thread_live;
     ExtAudioFileRef files[REC_TRACKS];
+    char rec_dir[1024];
+    double rec_fs;
+    int rec_part;               // which part `files` are, from 1
+    uint64_t rec_part_frames;   // how long a part is
+    _Atomic bool rec_failed;    // couldn't go on to the next part
 
     mx_post_hook hook;
     void *hook_ctx;
@@ -361,6 +371,7 @@ static void reset_rt(mx_engine *e, double fs) {
 mx_engine *mx_engine_create(void) {
     mx_engine *e = calloc(1, sizeof *e);
     if (!e) return NULL;
+    e->rec_part_frames = REC_PART_FRAMES;
     e->ring = calloc((size_t)RING_FRAMES * REC_TRACKS, sizeof(float));
     if (!e->ring) { free(e); return NULL; }
     for (int c = 0; c < STRIPS; c++) e->pending[c] = default_settings();
@@ -1302,6 +1313,7 @@ void mx_engine_get_stats(mx_engine *e, mx_stats *st) {
     st->dropouts = atomic_load(&e->dropouts);
     st->recording = atomic_load(&e->recording);
     st->recorded_frames = atomic_load(&e->recorded_frames);
+    st->record_failed = atomic_load(&e->rec_failed);
     st->record_overflows = atomic_load(&e->rec_overflows);
     st->jammer_linked = atomic_load(&e->link_on);
     st->jammer_alive = st->jammer_linked && st->running && atomic_load(&e->link_alive);
@@ -1312,9 +1324,58 @@ void mx_engine_get_stats(mx_engine *e, mx_stats *st) {
 
 // ---------------------------------------------------------------- recording
 
+// Opens every track's file for a part, into `files`: in1.wav, and from part 2
+// on in1.part2.wav.  All of them or none.
+static bool rec_open(mx_engine *e, int part, ExtAudioFileRef *files) {
+    // Float in the files as in here: what Jammer plays can go over full scale,
+    // which fixed point would clip.
+    AudioStreamBasicDescription format = {
+        .mSampleRate = e->rec_fs, .mFormatID = kAudioFormatLinearPCM,
+        .mFormatFlags = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
+        .mBytesPerPacket = 4, .mFramesPerPacket = 1, .mBytesPerFrame = 4,
+        .mChannelsPerFrame = 1, .mBitsPerChannel = 32};
+    for (int c = 0; c < e->rec_tracks; c++) {
+        char path[1100], suffix[24] = "";
+        if (part > 1) snprintf(suffix, sizeof suffix, ".part%d", part);
+        snprintf(path, sizeof path, "%s/in%d%s.wav", e->rec_dir, e->rec_cols[c] + 1, suffix);
+        CFURLRef url = CFURLCreateFromFileSystemRepresentation(
+            NULL, (const UInt8 *)path, (CFIndex)strlen(path), false);
+        files[c] = NULL;
+        OSStatus err = ExtAudioFileCreateWithURL(url, kAudioFileWAVEType, &format, NULL,
+                                                 kAudioFileFlags_EraseFile, &files[c]);
+        CFRelease(url);
+        if (!err)
+            err = ExtAudioFileSetProperty(files[c], kExtAudioFileProperty_ClientDataFormat,
+                                          sizeof format, &format);
+        if (err) {
+            for (int j = 0; j <= c; j++) {
+                if (files[j]) ExtAudioFileDispose(files[j]);
+                files[j] = NULL;
+            }
+            return false;
+        }
+    }
+    return true;
+}
+
+// Goes on to the next part, between one frame and the next on every track.
+// The IO thread only sees the ring, which has seconds to spare for this.
+// False if the files couldn't be made, and it's still on the old part.
+static bool rec_next_part(mx_engine *e) {
+    ExtAudioFileRef next[REC_TRACKS];
+    if (!rec_open(e, e->rec_part + 1, next)) return false;
+    for (int c = 0; c < e->rec_tracks; c++) {
+        ExtAudioFileDispose(e->files[c]);
+        e->files[c] = next[c];
+    }
+    e->rec_part++;
+    return true;
+}
+
 static void *rec_main(void *arg) {
     mx_engine *e = arg;
     static float planes[REC_TRACKS][4096];
+    uint64_t in_part = 0, roll_at = e->rec_part_frames;
     for (;;) {
         uint64_t r = atomic_load_explicit(&e->ring_r, memory_order_relaxed);
         uint64_t w = atomic_load_explicit(&e->ring_w, memory_order_acquire);
@@ -1324,6 +1385,24 @@ static void *rec_main(void *arg) {
             usleep(20000);
             continue;
         }
+        if (in_part >= roll_at) {
+            if (rec_next_part(e)) {
+                in_part = 0;
+                roll_at = e->rec_part_frames;
+            } else if (in_part >= REC_WAV_FRAMES) {
+                // Nowhere left to put it.  What's in the files is all right.
+                atomic_store(&e->rec_failed, true);
+                break;
+            } else {
+                // There's room in this one yet: try again in ten seconds.
+                roll_at = in_part + (uint64_t)(10 * e->rec_fs);
+                if (roll_at > REC_WAV_FRAMES) roll_at = REC_WAV_FRAMES;
+            }
+        }
+        // Never past the end of a part, so the next starts on the very next
+        // frame.
+        uint64_t room = roll_at - in_part;
+        if (avail > room) avail = room;
         UInt32 n = avail > 4096 ? 4096 : (UInt32)avail;
         for (UInt32 i = 0; i < n; i++) {
             const float *src = &e->ring[((r + i) & (RING_FRAMES - 1)) * REC_TRACKS];
@@ -1334,9 +1413,15 @@ static void *rec_main(void *arg) {
             AudioBufferList l = {1, {{1, n * (UInt32)sizeof(float), planes[c]}}};
             ExtAudioFileWrite(e->files[c], n, &l);
         }
+        in_part += n;
         atomic_fetch_add(&e->recorded_frames, n);
     }
     return NULL;
+}
+
+void mx_engine_set_record_part(mx_engine *e, uint64_t frames) {
+    if (!e->rec_thread_live)
+        e->rec_part_frames = frames > 0 && frames < REC_PART_FRAMES ? frames : REC_PART_FRAMES;
 }
 
 int mx_engine_record_start(mx_engine *e, const char *dir, uint32_t channels) {
@@ -1345,37 +1430,11 @@ int mx_engine_record_start(mx_engine *e, const char *dir, uint32_t channels) {
     e->rec_tracks = 0;
     for (int c = 0; c < MX_CHANNELS; c++)
         if (channels & (1u << c)) e->rec_cols[e->rec_tracks++] = c;
-    double fs = e->fs;
-    AudioStreamBasicDescription file = {
-        .mSampleRate = fs, .mFormatID = kAudioFormatLinearPCM,
-        .mFormatFlags = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
-        .mBytesPerPacket = 3, .mFramesPerPacket = 1, .mBytesPerFrame = 3,
-        .mChannelsPerFrame = 1, .mBitsPerChannel = 24};
-    AudioStreamBasicDescription client = {
-        .mSampleRate = fs, .mFormatID = kAudioFormatLinearPCM,
-        .mFormatFlags = kAudioFormatFlagIsFloat | kAudioFormatFlagIsPacked,
-        .mBytesPerPacket = 4, .mFramesPerPacket = 1, .mBytesPerFrame = 4,
-        .mChannelsPerFrame = 1, .mBitsPerChannel = 32};
-
-    for (int c = 0; c < e->rec_tracks; c++) {
-        char path[1024];
-        snprintf(path, sizeof path, "%s/in%d.wav", dir, e->rec_cols[c] + 1);
-        CFURLRef url = CFURLCreateFromFileSystemRepresentation(
-            NULL, (const UInt8 *)path, (CFIndex)strlen(path), false);
-        OSStatus err = ExtAudioFileCreateWithURL(url, kAudioFileWAVEType, &file, NULL,
-                                                 kAudioFileFlags_EraseFile, &e->files[c]);
-        CFRelease(url);
-        if (!err)
-            err = ExtAudioFileSetProperty(e->files[c], kExtAudioFileProperty_ClientDataFormat,
-                                          sizeof client, &client);
-        if (err) {
-            for (int j = 0; j <= c; j++) {
-                if (e->files[j]) ExtAudioFileDispose(e->files[j]);
-                e->files[j] = NULL;
-            }
-            return MX_ERR_FILE;
-        }
-    }
+    if (snprintf(e->rec_dir, sizeof e->rec_dir, "%s", dir) >= (int)sizeof e->rec_dir)
+        return MX_ERR_FILE;
+    e->rec_fs = e->fs;
+    e->rec_part = 1;
+    if (!rec_open(e, 1, e->files)) return MX_ERR_FILE;
 
     atomic_store(&e->ring_r, 0);
     atomic_store(&e->ring_w, 0);
@@ -1383,6 +1442,7 @@ int mx_engine_record_start(mx_engine *e, const char *dir, uint32_t channels) {
     atomic_store(&e->rec_origin, 0);
     atomic_store(&e->rec_overflows, 0);
     atomic_store(&e->rec_stop, false);
+    atomic_store(&e->rec_failed, false);
     pthread_create(&e->rec_thread, NULL, rec_main, e);
     e->rec_thread_live = true;
     atomic_store(&e->recording, true);

@@ -131,8 +131,13 @@ touches the Swift runtime.
 - The UI hands over channel settings through a per-channel seqlock; gains,
   mutes and masters are atomics, smoothed over ~5 ms on the IO thread.
 - Recording copies raw inputs into a lock-free ring buffer (~5 s); a writer
-  thread drains it to a mono 24-bit WAV for each strip via ExtAudioFile, plus
-  one for each jack only Jammer listens to (see below).
+  thread drains it to a mono 32-bit float WAV for each strip via ExtAudioFile,
+  plus one for each jack only Jammer listens to (see below).  Float, since what
+  Jammer plays can go over 0 dBFS, and is kept whole.  A WAV can't pass
+  4 GB, so at 4e9 bytes (5.8 h at 48 kHz) the writer goes on to new files,
+  "01 Fiddle (part 2).wav" and so on: every track at the same frame, with none
+  lost or repeated, so they join end to end.  If the new files can't be made
+  it keeps trying for the 25 minutes the old ones have left, then stops.
 - The IO thread keeps the last 4096 samples of every input and every mix
   sum (before processing) for the EQ editor's spectrum; `Spectrum.swift`
   FFTs it with Accelerate at 30 Hz, only while an EQ editor is open.  The
@@ -497,5 +502,3 @@ and flags any 64-sample window that deviates, so a dropout can't hide.  At
   Chrome.
 - App Store submission (see above).
 - The compressor editor's live dot uses the pre-EQ input level.
-- Recordings stop at WAV's 4 GB-per-file limit (~8.3 h at 48 kHz) instead of
-  rolling over to new files.

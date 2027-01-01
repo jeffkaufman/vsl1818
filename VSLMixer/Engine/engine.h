@@ -69,6 +69,8 @@ typedef struct {
     bool recording;
     uint64_t recorded_frames;
     uint32_t record_overflows;
+    bool record_failed;      // the files were full and no more could be made;
+                             // what's in them is fine, but it needs stopping
     bool jammer_linked;      // the virtual channels come from Jammer
     bool jammer_alive;       // and Jammer is playing into them
     bool keyboard;           // channel 9's keyboard is plugged in and open
@@ -177,11 +179,15 @@ void mx_engine_read_meters(mx_engine *e, mx_meters *m);
 void mx_engine_read_scope(mx_engine *e, int source, float out[MX_SCOPE_FRAMES]);
 
 // Records the inputs whose bits are set in `channels` (bit c for channel c),
-// before any processing, as mono 24-bit WAV files in directory: in1.wav for
-// channel 1, and so on.  A jack Jammer listens to is worth recording even
-// though it has no strip of its own: it's what Jammer was fed.
+// before any processing, as mono 32-bit float WAV files in directory: in1.wav
+// for channel 1, and so on.  Before they reach WAV's 4 GB it goes on in new
+// ones, in1.part2.wav and so on, every track at the same frame and none lost.
+// A jack Jammer listens to is worth recording even though it has no strip of
+// its own: it's what Jammer was fed.
 int mx_engine_record_start(mx_engine *e, const char *directory, uint32_t channels);
 void mx_engine_record_stop(mx_engine *e);
+// How many frames go in each part, for testing; 0 for the usual.
+void mx_engine_set_record_part(mx_engine *e, uint64_t frames);
 // mach_absolute_time() of the recording's first frame as it came in at the
 // converters, for lining up other things with it (MIDI); 0 until known.
 double mx_engine_record_origin(mx_engine *e);

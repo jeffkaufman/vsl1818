@@ -546,21 +546,28 @@ final class AppState {
         }
     }
 
-    /// Whichever runs out first: free disk space, or the 4 GB limit on each
-    /// track's WAV file (about 8 hours at 48 kHz).
+    /// Until the disk's full.  A track's WAV file can't pass 4 GB, but the
+    /// engine goes on to another before it does.
     private func updateRecordingTimeLeft() {
         guard let rec = recording, status.sampleRate > 0 else { recordingSecondsLeft = nil; return }
-        let trackBytesPerSecond = 3 * status.sampleRate
-        let wavLeft = (4_294_967_295.0 - 44) / trackBytesPerSecond - now.timeIntervalSince(rec.started)
-        var left = wavLeft
+        let trackBytesPerSecond = 4 * status.sampleRate   // 32-bit float
         if let free = try? rec.folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
             .volumeAvailableCapacityForImportantUsage {
-            left = min(left, Double(free) / (trackBytesPerSecond * Double(rec.tracks)))
+            let left = Double(free) / (trackBytesPerSecond * Double(rec.tracks))
+            recordingSecondsLeft = max(0, left)
+            if left <= 1 {
+                stopRecording()   // closes the files cleanly instead of failing mid-write
+                recordingError = "Recording stopped: disk full"
+                return
+            }
+        } else {
+            recordingSecondsLeft = nil
         }
-        recordingSecondsLeft = max(0, left)
-        if left <= 1 {
-            stopRecording()   // closes the files cleanly instead of failing mid-write
-            recordingError = "Recording stopped: disk full or 4 GB file limit reached"
+        var st = mx_stats()
+        mx_engine_get_stats(engine, &st)
+        if st.record_failed {
+            stopRecording()
+            recordingError = "Recording stopped: couldn't make new files after 4 GB"
         }
     }
 
@@ -575,9 +582,17 @@ final class AppState {
         // The engine names them in1.wav and so on; give them the channel names.
         for (i, (channel, name)) in rec.inputs.enumerated() {
             let safe = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
-            let from = rec.folder.appendingPathComponent("in\(channel + 1).wav")
-            let to = rec.folder.appendingPathComponent(String(format: "%02d %@.wav", i + 1, safe))
-            try? FileManager.default.moveItem(at: from, to: to)
+            // A long one is in parts, to be joined end to end.
+            var part = 1
+            while true {
+                let from = rec.folder.appendingPathComponent(
+                    part == 1 ? "in\(channel + 1).wav" : "in\(channel + 1).part\(part).wav")
+                guard FileManager.default.fileExists(atPath: from.path) else { break }
+                let suffix = part == 1 ? "" : " (part \(part))"
+                let to = rec.folder.appendingPathComponent(String(format: "%02d %@%@.wav", i + 1, safe, suffix))
+                try? FileManager.default.moveItem(at: from, to: to)
+                part += 1
+            }
         }
         lastRecording = rec.folder
     }
