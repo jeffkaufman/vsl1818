@@ -7,7 +7,8 @@ compressor, mixed to Main (outs 1+2) and six mono auxes (outs 3–8), plus raw
 multitrack recording.  Any pair of outs (1+2, 3+4, 5+6, 7+8) can be one stereo
 mix with a pan per input, for in-ear monitors, or two mono ones.  Every output
 ends in a limiter.  It also runs on a MOTU M4, as a backup, with four ins and
-outs.
+outs, and on the Mac's own headphone jack, as a last resort, with no ins and
+two.
 
 This is the 2026 iteration of this repository.  The 2012 web remote for
 PreSonus's VSL app (`vsl1818.py`, at the top level) was its obsolete starting
@@ -304,6 +305,8 @@ name opens those the same way.
 `RigMode.swift` has the setups the rig plays gigs in: the interface, what
 each jack is for, and a board to start from.
 
+G, which has no interface, is below.
+
 | | A | B | C | D | E | F |
 |---|---|---|---|---|---|---|
 | Interface | 1818 | 1818 | 1818 | M4 | M4 | M4 |
@@ -332,6 +335,15 @@ treble that costs (measured on the M4).  In E and F the venue runs everything,
 and the fiddle is there to be recorded, as in C; in F the keyboard plays its
 own sound, straight to the venue, and there's no Keyboard channel.
 
+G is for when there's no interface that works: a stereo splitter in the Mac's
+headphone jack, and two cables from it to the venue's board.  Out 1, the
+splitter's left, is the bass and synths, which only Jeff's monitor wants; out
+2, its right, is the keyboard and percussion, which Cecilia's wants too.
+Nothing's on both, so the venue can add them for the mains.  There are no
+inputs, so no fiddle, and Jammer has no microphone or mandolin: that channel
+isn't shown.  How loud it comes out is also up to the Mac's own volume for the
+headphone jack.
+
 Outs to the venue have one thing each at 0 dB.  Mains and monitors start as
 a rough mix, everything at −10 dB, with their masters all the way down.  The
 caller isn't in the monitors, nor the bass and synths in Cecilia's.
@@ -348,7 +360,10 @@ which remember their mode, bring Jammer along.  Jammer's half of the table,
 which jacks it listens to, is in its `rigmode.h`.
 
 The interface is stored as `@M4` rather than by its ID, and only ever matches
-an M4: one mode's routing shouldn't come out of another's jacks.
+an M4: one mode's routing shouldn't come out of another's jacks.  Likewise the
+headphone jack, `@headphones`, which is a device only while something's plugged
+into it: until then the status says there's nothing in it, and audio starts
+when there is.  It never falls back to the speakers.
 
 ### Recording Jammer, and the link
 
@@ -383,9 +398,10 @@ be run through Jammer again later:
   fraction of a millisecond of where the host clock puts them, and the jack
   tracks hold the jacks while the stems' hold Jammer.
 
-- Jammer does this whenever its audio output is the AudioBox or the M4.  It
-  opens the box for output, which keeps it on the box's clock, writes silence to the
-  jacks, and writes its audio to a ring in shared memory
+- Jammer does this whenever its audio output is the AudioBox or the M4, or in
+  mode G the headphone jack.  It opens the box for output, which keeps it on
+  the box's clock, writes silence to the jacks, and writes its audio to a ring
+  in shared memory
   (`Engine/jammer_link.h`, mirrored by jammer's `vsllink.h`).
 - The IO proc reads the ring by Jammer's block size plus two of its own
   buffers behind the write position.  The two apps share a clock, so it
@@ -431,6 +447,7 @@ and Music-folder access, ready for the Mac App Store.  Before submitting:
 
 ```
 Tests/run_tests.sh              # offline: the engine, and the modes' boards
+Tests/run_tests.sh --output     # also, silently, on the Mac's speakers
 Tests/run_tests.sh --hardware   # also through the real box
 ```
 

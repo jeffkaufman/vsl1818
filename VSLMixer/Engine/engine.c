@@ -934,27 +934,32 @@ static OSStatus io_proc(AudioObjectID dev, const AudioTimeStamp *now,
     atomic_fetch_add_explicit(&e->callbacks, 1, memory_order_relaxed);
     for (UInt32 b = 0; b < out->mNumberBuffers; b++)
         memset(out->mBuffers[b].mData, 0, out->mBuffers[b].mDataByteSize);
-    if (out->mNumberBuffers == 0 || in->mNumberBuffers == 0) return noErr;
+    if (out->mNumberBuffers == 0) return noErr;
+    // The headphone jack has no inputs, and so no time for them: what's played
+    // into the mixer over the link is as of now.
+    bool inputs = in && in->mNumberBuffers > 0;
+    const AudioTimeStamp *timeline = inputs ? in_time : out_time;
+    const AudioTimeStamp *host = inputs ? in_time : now;
 
     int frames = (int)(out->mBuffers[0].mDataByteSize /
                        (sizeof(float) * out->mBuffers[0].mNumberChannels));
     if (frames > MAX_FRAMES) frames = MAX_FRAMES;
 
-    if (e->last_in_time >= 0 && in_time->mSampleTime - e->last_in_time != frames)
+    if (e->last_in_time >= 0 && timeline->mSampleTime - e->last_in_time != frames)
         atomic_fetch_add_explicit(&e->dropouts, 1, memory_order_relaxed);
-    e->last_in_time = in_time->mSampleTime;
+    e->last_in_time = timeline->mSampleTime;
 
     // The class driver normally hands us one interleaved buffer per
     // direction; anything else gets gathered into scratch space.
     const float *ip;
     int is;
     bool linked = atomic_load_explicit(&e->link_on, memory_order_acquire);
-    e->in_host = (in_time->mFlags & kAudioTimeStampHostTimeValid) ? (double)in_time->mHostTime : 0;
+    e->in_host = (host->mFlags & kAudioTimeStampHostTimeValid) ? (double)host->mHostTime : 0;
     // Gathered into scratch space every time, since channel 9 isn't the
     // device's: the jacks, then the keyboard.
     for (int c = 0; c < MX_JACKS; c++) {
-        int st;
-        const float *p = locate(in, c, &st);
+        int st = 0;
+        const float *p = inputs ? locate(in, c, &st) : NULL;
         for (int i = 0; i < frames; i++)
             e->in_scratch[i * MX_CHANNELS + c] = p ? p[i * st] : 0;
     }
@@ -1042,6 +1047,8 @@ static bool is_m4(const char *name) {
     return strcmp(name, "M4") == 0 || strstr(name, "MOTU M4") != NULL;
 }
 
+static bool is_headphones(const char *uid) { return strcmp(uid, MX_HEADPHONES_DEVICE) == 0; }
+
 int mx_list_devices(mx_device_info *out, int max) {
     AudioObjectPropertyAddress a = {kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal,
                                     kAudioObjectPropertyElementMain};
@@ -1054,10 +1061,11 @@ int mx_list_devices(mx_device_info *out, int max) {
     for (int i = 0; i < n && found < max; i++) {
         int ins = channel_count(ids[i], kAudioObjectPropertyScopeInput);
         int outs = channel_count(ids[i], kAudioObjectPropertyScopeOutput);
-        if (ins < 4 || outs < 4) continue;
+        if (outs < 2) continue;
         mx_device_info *d = &out[found];
         device_strings(ids[i], d->name, sizeof d->name, d->uid, sizeof d->uid);
-        if ((ins < MX_JACKS || outs < MX_OUTPUTS) && !is_m4(d->name)) continue;
+        if ((ins < MX_JACKS || outs < MX_OUTPUTS) && !is_headphones(d->uid) &&
+            !(is_m4(d->name) && ins >= 4 && outs >= 4)) continue;
         found++;
         d->inputs = ins;
         d->outputs = outs;
@@ -1074,12 +1082,16 @@ static AudioObjectID find_device(const char *uid) {
     bool m4 = uid && strcmp(uid, MX_UID_M4) == 0;
     for (int i = 0; i < n && m4 && !want; i++)
         if (is_m4(list[i].name)) want = list[i].uid;
+    // Nor does the headphone jack's come out of anything else.
+    bool headphones = uid && strcmp(uid, MX_UID_HEADPHONES) == 0;
+    for (int i = 0; i < n && headphones && !want; i++)
+        if (is_headphones(list[i].uid)) want = list[i].uid;
     for (int i = 0; i < n && !want; i++)
         if (uid && uid[0] && strcmp(list[i].uid, uid) == 0) want = list[i].uid;
     for (int i = 0; i < n && !want; i++)
         if ((!uid || !uid[0]) && strstr(list[i].name, "1818")) want = list[i].uid;
     for (int i = 0; i < n && !want; i++)
-        if ((!uid || !uid[0]) && !is_m4(list[i].name)) want = list[i].uid;
+        if ((!uid || !uid[0]) && !is_m4(list[i].name) && !is_headphones(list[i].uid)) want = list[i].uid;
     if (!want) return kAudioObjectUnknown;
 
     CFStringRef s = CFStringCreateWithCString(NULL, want, kCFStringEncodingUTF8);
@@ -1113,10 +1125,11 @@ int mx_engine_start(mx_engine *e, const char *uid, double rate, uint32_t buf) {
     if (e->running) return MX_ERR_ALREADY;
     AudioObjectID dev = find_device(uid);
     if (dev == kAudioObjectUnknown) return MX_ERR_NO_DEVICE;
-    // find_device only gives 8x8s and the M4; a jack or out it doesn't have
-    // is silence, or goes nowhere.
-    if (channel_count(dev, kAudioObjectPropertyScopeInput) < 4 ||
-        channel_count(dev, kAudioObjectPropertyScopeOutput) < 4)
+    // find_device only gives 8x8s, the M4 and the headphone jack; a jack or
+    // out it doesn't have is silence, or goes nowhere.
+    bool headphones = strcmp(uid ? uid : "", MX_UID_HEADPHONES) == 0;
+    if (channel_count(dev, kAudioObjectPropertyScopeInput) < (headphones ? 0 : 4) ||
+        channel_count(dev, kAudioObjectPropertyScopeOutput) < (headphones ? 2 : 4))
         return MX_ERR_TOO_FEW_CHANNELS;
 
     AudioObjectPropertyAddress ra = {kAudioDevicePropertyNominalSampleRate,

@@ -70,6 +70,9 @@ struct ModelTest {
         mode(.f, uid: "@M4", inputs: ["In 4 Fiddle"] + Array(j.dropFirst()), outs: [
             "Out 1 Percussion [Percussion 0] 0", "Out 2 Mandolin [Mandolin 0] 0",
             "Out 3 Bass [Bass 0] 0", "Out 4 Synths [Synths 0] 0"])
+        mode(.g, uid: "@headphones", inputs: j.filter { $0 != "Jammer Mandolin" }, outs: [
+            "Out 1 Bass + Synths [Bass 0, Synths 0] 0",
+            "Out 2 Keys + Percussion [Keyboard 0, Percussion 0] 0"])
 
         var s = Session.initial
         s.load(.b)
@@ -79,6 +82,8 @@ struct ModelTest {
               && s.sparesOff == [3, 4, 6, 7], s.shownInputs(keyboard: false))
         s.load(.b)
         check("loading a mode turns it off again", s.sparesOff.count == 5)
+        s.load(.g)
+        check("G has no jacks in, for Jammer or spare", s.jammerJacks.isEmpty && s.mode!.spares.isEmpty)
         check("no spares are hidden before there's a mode", Session.initial.sparesOff.isEmpty)
 
         check("a blank board is untouched", !Session.initial.boardTouched)

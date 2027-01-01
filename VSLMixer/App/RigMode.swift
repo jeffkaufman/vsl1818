@@ -12,8 +12,19 @@ enum RigMode: Int, CaseIterable {
     case d       // M4: we run everything, for when something's died
     case e       // M4: the venue runs everything, the piano is Jammer's
     case f       // M4: the venue runs everything, the piano is the keyboard's own
+    case g       // just the Mac: the venue runs everything, off the headphone jack
 
-    var isM4: Bool { self == .d || self == .e || self == .f }
+    /// What it runs on, as `Session.deviceUID` has it.
+    var deviceUID: String {
+        switch self {
+        case .a, .b, .c: ""
+        case .d, .e, .f: MX_UID_M4
+        case .g: MX_UID_HEADPHONES
+        }
+    }
+
+    /// The interface's inputs.
+    private var jacks: Range<Int> { 0..<Session.jacks(of: deviceUID).ins }
 
     var label: String {
         switch self {
@@ -23,21 +34,30 @@ enum RigMode: Int, CaseIterable {
         case .d: "D: M4, we run everything"
         case .e: "E: M4, venue runs everything, piano from Jammer"
         case .f: "F: M4, venue runs everything, piano from the keyboard"
+        case .g: "G: just the Mac, venue runs everything"
         }
     }
 
     /// The jacks that are only there for Jammer: its mic and the mandolin.
     /// What they turn into has a strip, so they don't.  The drums aren't on
     /// one: Jammer plays them all, from the pedals' MIDI.
-    var jammerJacks: [Int] { self == .d ? [0, 2] : [0, 1] }
+    var jammerJacks: [Int] {
+        switch self {
+        case .a, .b, .c, .e, .f: [0, 1]
+        case .d: [0, 2]
+        case .g: []
+        }
+    }
 
     /// Where the venue runs mains the fiddle still comes here, for our
     /// monitors in B and to be recorded in C, E and F, so it's split on its
-    /// way: a Y after its pedals, one side to the venue.
-    private var fiddle: Int {
+    /// way: a Y after its pedals, one side to the venue.  In G there's nothing
+    /// for it to come into.
+    private var fiddle: Int? {
         switch self {
         case .a, .b, .c: 2
         case .d, .e, .f: 3
+        case .g: nil
         }
     }
 
@@ -50,20 +70,27 @@ enum RigMode: Int, CaseIterable {
     }
 
     /// Jammer's channels in this mode.  In F the keyboard plays its own
-    /// sound, out of its own jacks.
-    var virtuals: [Int] { Virtual.allCases.filter { self != .f || $0 != .keyboard }.map(\.channel) }
+    /// sound, out of its own jacks, and in G the mandolin has no way in.
+    var virtuals: [Int] {
+        let without: Virtual? = switch self {
+        case .f: .keyboard
+        case .g: .mandolin
+        default: nil
+        }
+        return Virtual.allCases.filter { $0 != without }.map(\.channel)
+    }
 
     /// Jacks with nothing meant for them.  Off, and without strips, until
     /// they're turned on in Setup (`Session.sparesOn`).
     var spares: [Int] {
-        (0..<(isM4 ? 4 : jackCount)).filter { !jammerJacks.contains($0) && $0 != fiddle && $0 != caller }
+        jacks.filter { !jammerJacks.contains($0) && $0 != fiddle && $0 != caller }
     }
 
     /// Every input that can have a strip, in the order they're shown: the fiddle, then
     /// what Jammer plays, then the other jacks.
     var inputs: [Int] {
-        let jacks = (0..<(isM4 ? 4 : jackCount)).filter { !jammerJacks.contains($0) && $0 != fiddle }
-        return [fiddle] + virtuals + jacks
+        let others = jacks.filter { !jammerJacks.contains($0) && $0 != fiddle }
+        return [fiddle].compactMap { $0 } + virtuals + others
     }
 
     /// The board it starts as.  Outs that feed the venue have one thing on
@@ -74,7 +101,7 @@ enum RigMode: Int, CaseIterable {
         let ourMains = self == .a || self == .d
         let links = [ourMains, false, false, false]
         var channels = Session.initial.channels
-        channels[fiddle].name = "Fiddle"
+        if let fiddle { channels[fiddle].name = "Fiddle" }
         if let caller { channels[caller].name = "Caller" }
         if self == .d {
             // The mandolin's pickup is on a line input, which loads it down
@@ -101,7 +128,7 @@ enum RigMode: Int, CaseIterable {
         }
         func rough(_ out: Int, _ name: String?, without: [Int] = []) {
             if let name { mixes[out - 1].name = name }
-            let used = virtuals + [fiddle] + [caller].compactMap { $0 }
+            let used = virtuals + [fiddle, caller].compactMap { $0 }
             for c in used where !without.contains(c) {
                 mixes[out - 1].sends[c] = FaderScale.position(forDb: -10)
             }
@@ -145,6 +172,11 @@ enum RigMode: Int, CaseIterable {
             feed(2, "Mandolin", .mandolin)
             feed(3, "Bass", .bass)
             feed(4, "Synths", .synths)
+        case .g:
+            // What only Jeff's monitor wants, and what Cecilia's wants too.
+            // Nothing's on both, so the venue can add them up for the mains.
+            feed(1, "Bass + Synths", .bass, .synths)
+            feed(2, "Keys + Percussion", .keyboard, .percussion)
         }
         return (channels, mixes, links)
     }

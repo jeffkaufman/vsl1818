@@ -1,5 +1,6 @@
 // Real-time mixing engine for a class-compliant interface of up to 8 ins and
-// 8 outs (an AudioBox 1818VSL, or a MOTU M4 with its 4 and 4), plus a ninth
+// 8 outs (an AudioBox 1818VSL, a MOTU M4 with its 4 and 4, or the Mac's own
+// headphone jack with no ins and 2 outs), plus a ninth
 // input, a keyboard's own USB audio mixed to mono, and five more that aren't
 // jacks at all: what Jammer plays (jammer_link.h).
 //
@@ -23,6 +24,15 @@
 #define MX_CHANNELS 14  // every input strip: the jacks, the keyboard, Jammer
 // As a device's uid: the MOTU M4, whichever port it's in.
 #define MX_UID_M4 "@M4"
+// And the Mac's headphone jack, which is a device of its own, there only while
+// something's plugged into it.  It has no inputs.
+#define MX_UID_HEADPHONES "@headphones"
+// What macOS calls it.  By that rather than by its name, "External
+// Headphones", since other things are called headphones.  Tests/output_test.c
+// is built with the speakers' instead.
+#ifndef MX_HEADPHONES_DEVICE
+#define MX_HEADPHONES_DEVICE "BuiltInHeadphoneOutputDevice"
+#endif
 #define MX_MIXES 8     // mix m drives out m+1, except in a linked pair (below)
 #define MX_OUTPUTS 8
 #define MX_PAIRS 4     // outs 2p+1 and 2p+2 can be linked into one stereo mix
@@ -71,12 +81,13 @@ typedef struct mx_engine mx_engine;
 mx_engine *mx_engine_create(void);
 void mx_engine_destroy(mx_engine *e);
 
-// Devices with at least MX_JACKS inputs and 8 outputs, and the M4.  Returns
-// the count.
+// Devices with at least MX_JACKS inputs and 8 outputs, the M4, and the Mac's
+// headphone jack.  Returns the count.
 int mx_list_devices(mx_device_info *out, int max);
 
 // device_uid may be NULL or "" to pick an AudioBox 1818VSL, else the first
-// 8x8 device, or MX_UID_M4 for the M4.  Returns 0 on success, an OSStatus, or a negative mx error.
+// 8x8 device, MX_UID_M4 for the M4, or MX_UID_HEADPHONES for the Mac's
+// headphone jack.  Returns 0 on success, an OSStatus, or a negative mx error.
 int mx_engine_start(mx_engine *e, const char *device_uid, double sample_rate,
                     uint32_t buffer_frames);
 void mx_engine_stop(mx_engine *e);

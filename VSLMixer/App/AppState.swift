@@ -210,7 +210,11 @@ final class AppState {
                 \(self.status.latencyMs, format: .fixed(precision: 1), privacy: .public) ms in to out
                 """)
         case Int32(MX_ERR_NO_DEVICE):
-            status.state = .problem(session.deviceUID == MX_UID_M4 ? "M4 not connected" : "Interface not connected")
+            switch session.deviceUID {
+            case MX_UID_M4: status.state = .problem("M4 not connected")
+            case MX_UID_HEADPHONES: status.state = .problem("Nothing in the Mac's headphone jack")
+            default: status.state = .problem("Interface not connected")
+            }
         case Int32(MX_ERR_TOO_FEW_CHANNELS):
             status.state = .problem("This interface has too few inputs and outputs")
         default:
@@ -661,11 +665,11 @@ final class AppState {
         if let mode = incoming.rigMode.flatMap(RigMode.init(rawValue:)) {
             s.rigMode = mode.rawValue
             s.sparesOn = incoming.sparesOn
-            s.deviceUID = mode.isM4 ? MX_UID_M4 : ""
+            s.deviceUID = mode.deviceUID
             s.jammerLink = true
         } else if incoming.rigMode != nil {
             s.rigMode = nil
-            if s.deviceUID == MX_UID_M4 { s.deviceUID = "" }
+            if [MX_UID_M4, MX_UID_HEADPHONES].contains(s.deviceUID) { s.deviceUID = "" }
             s.jammerLink = incoming.jammerLink
             s.keysOff = incoming.keysOff
         }

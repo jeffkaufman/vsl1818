@@ -20,8 +20,13 @@ struct SetupView: View {
                         if !devices.contains(where: { isM4($0.name) }) {
                             Text("MOTU M4 (not connected)").tag(MX_UID_M4)
                         }
+                        if !devices.contains(where: { $0.uid == MX_HEADPHONES_DEVICE }) {
+                            Text("This Mac's headphone jack (nothing in it)").tag(MX_UID_HEADPHONES)
+                        }
                         ForEach(devices, id: \.uid) { d in
-                            Text(d.name).tag(isAudioBox(d.name) ? "" : isM4(d.name) ? MX_UID_M4 : d.uid)
+                            Text(d.uid == MX_HEADPHONES_DEVICE ? "This Mac's headphone jack" : d.name)
+                                .tag(isAudioBox(d.name) ? "" : isM4(d.name) ? MX_UID_M4
+                                     : d.uid == MX_HEADPHONES_DEVICE ? MX_UID_HEADPHONES : d.uid)
                         }
                     }
                     Picker("Sample rate", selection: $app.session.sampleRate) {
@@ -37,7 +42,7 @@ struct SetupView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("Outputs") {
-                    ForEach(0..<(app.session.jacksThere / 2), id: \.self) { p in
+                    ForEach(0..<(app.session.outsThere / 2), id: \.self) { p in
                         Toggle(p == 0 ? "Outs 1+2 as Main" : "Outs \(2 * p + 1)+\(2 * p + 2) as one stereo mix",
                                isOn: linked(p))
                     }
@@ -53,7 +58,7 @@ struct SetupView: View {
                     Toggle("Channels from Jammer", isOn: jammerLink)
                     Text(jammerNote).font(.caption).foregroundStyle(.secondary)
                 }
-                if app.session.jammerLink == true, let mode = app.session.mode {
+                if app.session.jammerLink == true, let mode = app.session.mode, !mode.spares.isEmpty {
                     Section("Spare inputs") {
                         ForEach(mode.spares, id: \.self) { c in
                             Toggle(app.session.jacks(of: .input(c)), isOn: spareOn(c))

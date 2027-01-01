@@ -347,7 +347,8 @@ enum Strip: Hashable {
 struct Session: Codable, Equatable {
     var channels: [ChannelSettings]
     var mixes: [Mix]
-    var deviceUID: String = ""     // empty: pick the AudioBox automatically; MX_UID_M4: the M4
+    var deviceUID: String = ""     // empty: pick the AudioBox automatically; MX_UID_M4: the M4;
+                                   // MX_UID_HEADPHONES: the Mac's headphone jack
     var sampleRate = 48000.0
     var bufferFrames = 32
     var faderTaper: Int? = FaderScale.currentTaper   // missing in older saves
@@ -396,8 +397,16 @@ struct Session: Codable, Equatable {
         for v in Virtual.allCases { channels[v.channel].name = v.name }
     }
 
-    /// How many ins and outs the interface has.
-    var jacksThere: Int { deviceUID == MX_UID_M4 ? 4 : jackCount }
+    /// How many ins and outs an interface has, by its `deviceUID`.
+    static func jacks(of uid: String) -> (ins: Int, outs: Int) {
+        switch uid {
+        case MX_UID_M4: (4, 4)
+        case MX_UID_HEADPHONES: (0, 2)
+        default: (jackCount, mixCount)
+        }
+    }
+    var insThere: Int { Self.jacks(of: deviceUID).ins }
+    var outsThere: Int { Self.jacks(of: deviceUID).outs }
 
     /// Jacks only Jammer listens to, so without strips of their own.  Before
     /// any mode is loaded, the AudioBox's, wired as in A.
@@ -415,8 +424,8 @@ struct Session: Codable, Equatable {
     func shownInputs(keyboard: Bool) -> [Int] {
         let linked = jammerLink == true
         let off = sparesOff
-        return (linked ? (mode ?? .a).inputs.filter { ($0 >= firstVirtual || $0 < jacksThere) && !off.contains($0) }
-                       : Array(0..<jacksThere))
+        return (linked ? (mode ?? .a).inputs.filter { ($0 >= firstVirtual || $0 < insThere) && !off.contains($0) }
+                       : Array(0..<insThere))
             + (keyboard ? [keyboardChannel] : [])
     }
 
@@ -439,7 +448,7 @@ struct Session: Codable, Equatable {
         linkedPairs = b.linkedPairs
         rigMode = mode.rawValue
         sparesOn = nil
-        deviceUID = mode.isM4 ? MX_UID_M4 : ""
+        deviceUID = mode.deviceUID
         jammerLink = true
         keysOff = true   // the piano's Jammer's, or the venue's
     }
@@ -583,7 +592,7 @@ struct Session: Codable, Equatable {
     func isStereo(_ m: Int) -> Bool { m % 2 == 0 && isLinked(pair: m / 2) }
 
     /// The mixes in use, in order.
-    var shownMixes: [Int] { (0..<jacksThere).filter { $0 % 2 == 0 || !isLinked(pair: $0 / 2) } }
+    var shownMixes: [Int] { (0..<outsThere).filter { $0 % 2 == 0 || !isLinked(pair: $0 / 2) } }
 
     /// A mix a musician can take over from a phone: anything shown but Main.
     func isAux(_ m: Int) -> Bool { shownMixes.contains(m) && (m > 0 || !isLinked(pair: 0)) }
