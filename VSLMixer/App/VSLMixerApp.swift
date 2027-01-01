@@ -1,6 +1,52 @@
 import SwiftUI
 
+/// Two mixers would both play to the box, and both save over the session.
+/// macOS only stops a second copy of the same .app, not another build of it
+/// or `open -n`.  So whichever is running holds a lock on a file, which the
+/// system lets go of however it exits, a crash included.
 @main
+enum Launch {
+    @MainActor static func main() {
+        // Before AppState, which starts the engine and loads the session.
+        guard isOnlyMixer() else {
+            refuse()
+            exit(1)
+        }
+        VSLMixerApp.main()
+    }
+
+    /// False if another mixer is running.  If the lock itself can't be had for
+    /// some other reason, true: better two mixers than none.
+    private static func isOnlyMixer() -> Bool {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("VSL Mixer", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        // Never closed: that would let go of the lock.
+        let fd = open(dir.appendingPathComponent("running.lock").path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
+        guard fd >= 0 else { return true }
+        // Gives one that's on its way out 3s, so a restart isn't refused.
+        for _ in 0..<30 {
+            if flock(fd, LOCK_EX | LOCK_NB) == 0 { return true }
+            if errno != EWOULDBLOCK && errno != EINTR { return true }
+            usleep(100_000)
+        }
+        return false
+    }
+
+    @MainActor private static func refuse() {
+        fputs("VSL Mixer is already running: quit that one first.\n", stderr)
+        let app = NSApplication.shared
+        app.setActivationPolicy(.regular)
+        app.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "VSL Mixer is already running"
+        alert.informativeText = "Only one can run at a time.  Quit the other one first."
+        alert.addButton(withTitle: "Quit")
+        alert.runModal()
+    }
+}
+
 struct VSLMixerApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var app = AppState()

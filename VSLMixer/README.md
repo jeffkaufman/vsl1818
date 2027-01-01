@@ -443,6 +443,9 @@ or open `VSLMixer.xcodeproj` in Xcode.  Edit `project.yml`, not the
 generated project.  Entitlements are listed in `project.yml` too, because
 XcodeGen overwrites `App/VSLMixer.entitlements` from it.
 
+Only one mixer runs at a time, whichever build it is: a second one says so
+and quits (`Launch` in `App/VSLMixerApp.swift`).
+
 Debug builds are signed with an Apple Development certificate (team
 C58DMTY76R).  Ad-hoc signing works, but macOS then asks for microphone
 permission again after every rebuild.  The app is sandboxed with audio-input
