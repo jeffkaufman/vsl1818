@@ -36,7 +36,7 @@ struct ModelTest {
         check("\(mode): untouched as loaded", !s.boardTouched)
         let again = try! JSONDecoder().decode(Session.self, from: JSONEncoder().encode(s))
         check("\(mode): untouched once saved and loaded", !again.boardTouched && again == s)
-        s.mixes[0].master = 0.6
+        s.mixes[0].master = 0.55   // not where any mode has it
         check("\(mode): touched by moving a fader", s.boardTouched)
     }
 
@@ -71,8 +71,11 @@ struct ModelTest {
             "Out 1 Percussion [Percussion 0] 0", "Out 2 Mandolin [Mandolin 0] 0",
             "Out 3 Bass [Bass 0] 0", "Out 4 Synths [Synths 0] 0"])
         mode(.g, uid: "@headphones", inputs: j.filter { $0 != "Jammer Mandolin" }, outs: [
-            "Out 1 Bass + Synths [Bass 0, Synths 0] 0",
-            "Out 2 Keys + Percussion [Keyboard 0, Percussion 0] 0"])
+            "Out 1 Bass + Synths [Bass 0, Synths 0] -13",
+            "Out 2 Keys + Percussion [Keyboard 0, Percussion 0] -13"])
+        check("every mode's outs are limited at 0", RigMode.allCases.allSatisfy { m in
+            m.board.mixes.allSatisfy { $0.limitDb == 0 }
+        })
 
         var s = Session.initial
         s.load(.b)

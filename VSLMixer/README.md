@@ -124,7 +124,8 @@ touches the Swift runtime.
   defaults to −6 dBFS on every output, sessions from before it included,
   so a feedback squeal or dropped mic can't reach full volume in someone's
   ears; set each in-ear pack's volume with it in place.  0 dBFS is
-  effectively off.  It's Mac-only: phones can't raise it.
+  effectively off, and where the modes have it, since none has in-ears.  It's
+  Mac-only: phones can't raise it.
 - Sections that are flat (high-pass at 20 Hz, all EQ gains 0, ratio 1:1 with
   no makeup) are skipped, so they're bit-exact passthrough.
 - The UI hands over channel settings through a per-channel seqlock; gains,
@@ -342,11 +343,14 @@ splitter's left, is the bass and synths, which only Jeff's monitor wants; out
 Nothing's on both, so the venue can add them for the mains.  There are no
 inputs, so no fiddle, and Jammer has no microphone or mandolin: that channel
 isn't shown.  How loud it comes out is also up to the Mac's own volume for the
-headphone jack.
+headphone jack.  Both outs' masters are at −13 dB: with the Mac's volume all
+the way up, a loud note on one side of the jack is heard on the other, even
+with digital silence there, and in plain headphones too.
 
-Outs to the venue have one thing each at 0 dB.  Mains and monitors start as
-a rough mix, everything at −10 dB, with their masters all the way down.  The
-caller isn't in the monitors, nor the bass and synths in Cecilia's.
+Outs to the venue have one thing each at 0 dB, but for G's masters.  Mains and
+monitors start as a rough mix, everything at −10 dB, with their masters all the
+way down.  The caller isn't in the monitors, nor the bass and synths in
+Cecilia's.
 
 Spare jacks have no strips and aren't heard, until they're turned on under
 Spare inputs in Setup.  Loading a mode turns them off again.

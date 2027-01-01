@@ -120,6 +120,8 @@ enum RigMode: Int, CaseIterable {
             Mix(name: Session.defaultName(ofMix: m, linked: m % 2 == 0 && links[m / 2]),
                 sends: Array(repeating: 0, count: channelCount), master: 0)
         }
+        // The usual lower limit is to protect in-ears, and no mode has any.
+        for m in mixes.indices { mixes[m].limitDb = 0 }
 
         func feed(_ out: Int, _ name: String, _ sources: Virtual...) {
             mixes[out - 1].name = name
@@ -177,6 +179,10 @@ enum RigMode: Int, CaseIterable {
             // Nothing's on both, so the venue can add them up for the mains.
             feed(1, "Bass + Synths", .bass, .synths)
             feed(2, "Keys + Percussion", .keyboard, .percussion)
+            // With the Mac's volume all the way up, a loud note on one side of
+            // its headphone jack is heard on the other, in plain headphones
+            // too.  Under about -13 dBFS it isn't (by ear, 2026-12-31).
+            for m in 0..<2 { mixes[m].master = FaderScale.position(forDb: -13) }
         }
         return (channels, mixes, links)
     }
